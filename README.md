@@ -47,11 +47,15 @@ python pipeline.py social --out output/full --platform instagram
 python pipeline.py social --out output/full --platform x
 ```
 
-4. Stage 5, LinkedIn, once a day on your own computer (you sign in yourself in the window it opens):
+4. Stage 5, LinkedIn, once a day on your own computer. Recommended: the hand-driven helper. It opens
+   each search in your normal browser and you type back the match (about 25 minutes for 50):
 
 ```bash
-python linkedin_daily.py --out output/full
+python linkedin_assist.py --out output/full
 ```
+
+   `linkedin_daily.py` automates the same searches in a separate browser window, but LinkedIn may answer
+   it with a security check at sign-in. If it does, stop and use `linkedin_assist.py`; never work around it.
 
 5. Refresh the workbook and summary at any time:
 

@@ -50,6 +50,13 @@ SCHOOL_ALIASES = {
     "southern illinois carbondale": ["southern illinois"],
     "texas a&m kingsville": ["texas a&m-kingsville", "tamuk", "javelinas"],
     "wisconsin stout": ["uw-stout", "uw stout"], "wisconsin whitewater": ["uw-whitewater"],
+    "south florida": ["usf"], "usf": ["south florida"],
+    "middle tennessee": ["mtsu", "middle tennessee state"], "western kentucky": ["wku"],
+    "new mexico state": ["nmsu"], "east carolina": ["ecu"], "northern illinois": ["niu"],
+    "southern mississippi": ["southern miss", "usm"], "southern miss": ["southern mississippi"],
+    "virginia tech": ["vt"], "georgia tech": ["gt"], "texas am": ["texas a&m"],
+    "eastern michigan": ["emu"], "western michigan": ["wmu"], "central michigan": ["cmu"],
+    "colorado mesa": ["cmu"], "stephen f austin": ["sfa"], "sam houston": ["shsu", "sam houston state"],
     "upenn": ["penn", "pennsylvania"], "penn": ["pennsylvania", "upenn"],
 }
 
@@ -145,9 +152,28 @@ def parse_previous_schools(raw: str) -> list[str]:
     return out
 
 
+STATE_QUALIFIERS = {"tenn", "wis", "fl", "fla", "oh", "ohio", "pa", "tx", "ca", "ny", "mn", "minn", "ind", "ill",
+                    "ia", "iowa", "ky", "va", "md", "mo", "ks", "kan", "ga", "al", "ala", "nc", "sc", "wi", "mi",
+                    "mich", "neb", "ne", "ok", "okla", "ark", "la", "miss", "ms", "co", "colo", "or", "ore", "wash",
+                    "wa", "nj", "ct", "ma", "mass", "vt", "nh", "me", "wv", "w va", "tn", "texas"}
+
+
+def acronyms(school: str) -> set[str]:
+    """'University of South Florida' -> {'usf', 'sfu', 'sf'}; 'Middle Tennessee State' -> {'mtsu', ...}."""
+    words = [w for w in re.sub(r"[^a-z ]", " ", strip_accents(clean_text(school)).lower()).split()
+             if w not in {"of", "the", "at", "and", "university", "college"}]
+    if len(words) < 2:
+        return set()
+    a = "".join(w[0] for w in words)
+    return {x for x in (a, "u" + a, a + "u") if len(x) >= 3}
+
+
 def school_variants(school: str) -> list[str]:
     base = norm_school(school)
     variants = {base}
+    toks = base.split()
+    if len(toks) >= 2 and toks[-1] in STATE_QUALIFIERS:  # "Cumberland (Tenn.)" -> "cumberland"
+        variants.add(" ".join(toks[:-1]))
     for k, vals in SCHOOL_ALIASES.items():
         if base == k or base.replace(" ", "") == k.replace(" ", ""):
             variants.update(norm_school(v) for v in vals)
@@ -175,6 +201,9 @@ def team_matches_school(team: str, school: str) -> str:
                 return "match"
         if re.search(r"(^| )" + re.escape(v) + r"( |$)", t) and len(v.split()) >= 2:
             return "match"
+    first = t.split()[0]
+    if first in acronyms(school) and (len(t.split()) == 1 or t.split()[1] not in SCHOOL_CONTINUATIONS):
+        return "partial"  # acronyms collide (USC = Southern California / South Carolina): never verified alone
     dt, ds = distinctive_tokens(team), distinctive_tokens(school)
     if dt & ds:
         return "partial"
@@ -195,6 +224,10 @@ def handle_from(value: str, platform: str) -> str:
     v = clean_text(value)
     if not v:
         return ""
+    # Broken school links like 'https://instagram.com/https://instagram.com/name': use the innermost URL.
+    inner = [m.start() for m in re.finditer(r"https?:/{1,2}", v)]
+    if len(inner) > 1:
+        v = v[inner[-1]:]
     if "://" in v or v.startswith("www.") or ".com/" in v:
         if "://" not in v:
             v = "https://" + v
@@ -203,6 +236,8 @@ def handle_from(value: str, platform: str) -> str:
         if not path:
             return ""
         h = path[0]
+        if h.endswith(":"):
+            return ""
         if platform == "tiktok":
             h = h.lstrip("@")
         reserved = IG_RESERVED if platform == "instagram" else X_RESERVED

@@ -90,11 +90,18 @@ def read_instagram(page, handle: str) -> dict:
     if not m and not desc:
         # Rendered page without profile data: treat as a login wall rather than guess.
         raise StopStage("Instagram returned a page without public profile data (likely login-only)")
-    bio = ""
-    header = page.query_selector("header section")
+    bio, link = "", ""
+    header = page.query_selector("header section") or page.query_selector("header")
     if header:
         bio = header.inner_text()[:2000]
-    return {"status": "ok", "display": display, "followers": followers, "bio": bio, "html": html}
+        for a in header.query_selector_all("a[href]"):
+            href = a.get_attribute("href") or ""
+            m = re.search(r"l\.instagram\.com/\?u=([^&]+)", href)
+            if m:
+                from urllib.parse import unquote
+                link = unquote(m.group(1))
+                break
+    return {"status": "ok", "display": display, "followers": followers, "bio": bio, "link": link}
 
 
 def read_x(page, handle: str) -> dict:
@@ -123,12 +130,35 @@ def read_x(page, handle: str) -> dict:
     if m:
         fol = parse_count(m.group(1))
     url_el = page.query_selector("[data-testid='UserUrl']")
-    link = url_el.inner_text() if url_el else ""
-    return {"status": "ok", "display": display, "followers": fol, "bio": bio + ("\n" + link if link else "")}
+    link = url_el.inner_text().strip() if url_el else ""  # display text, e.g. 'linktr.ee/name' (href is t.co)
+    if link and not link.startswith("http"):
+        link = "https://" + link.rstrip("…")
+    return {"status": "ok", "display": display, "followers": fol, "bio": bio, "link": link}
+
+
+def follow_profile_link(r: dict, link: str, source: str) -> None:
+    """Queue the profile's website / link-in-bio for stage 2 (and an Opendorse link for stage 3)."""
+    if not link:
+        return
+    kind, value = X.classify_link(link)
+    if kind == "linkinbio" and value not in r["linkinbio"]:
+        r["linkinbio"].append(value)
+    elif kind in ("opendorse", "opendorse_short"):
+        if not any(o["url"] == value for o in r["opendorse_links"]):
+            r["opendorse_links"].append({"url": value, "source": source})
+            if r.get("opendorse_confidence") != "verified":
+                r["stages"].pop("s3", None)
+        return
+    elif kind == "other" and not X.is_not_personal(value) and value not in r["personal_sites"]:
+        r["personal_sites"].append(value)
+    else:
+        return
+    add_note(r, f"profile link {value} (from {source})")
+    r["stages"].pop("s2", None)  # follow it in stage 2
 
 
 def run_social(state, rows: list[dict], platform: str, counter: DailyCounter, delay_range, log, headless=True,
-               max_errors: int = 5) -> dict:
+               max_errors: int = 5, robots_check=None) -> dict:
     from playwright.sync_api import sync_playwright
 
     field = "instagram" if platform == "instagram" else "x"
@@ -142,6 +172,12 @@ def run_social(state, rows: list[dict], platform: str, counter: DailyCounter, de
     stats = {"checked": 0, "emails": 0, "stopped": "", "remaining": len(queue)}
     if not queue or counter.remaining() == 0:
         return stats
+    if robots_check is not None:
+        probe = f"https://www.instagram.com/{queue[0][field]}/" if field == "instagram" else f"https://x.com/{queue[0][field]}"
+        if not robots_check(probe):
+            stats["stopped"] = f"{platform} robots.txt disallows automated access to profile pages"
+            log.write("", f"s4-{field}", probe, 0, False, "STOP: disallowed by robots.txt")
+            return stats
     errors = 0
     with sync_playwright() as p:
         launch = {"headless": headless}
@@ -194,6 +230,7 @@ def run_social(state, rows: list[dict], platform: str, counter: DailyCounter, de
                         add_flag(r, "incomplete_email")
                     for f in X.eligibility_flags(bio):
                         add_flag(r, f)
+                    follow_profile_link(r, info.get("link", ""), url)
             log.write(r["row_id"], f"s4-{field}", url, 200, False, r[status_field])
             r["stages"][f"s4_{field}"] = now_iso()
             state.put_many([r])

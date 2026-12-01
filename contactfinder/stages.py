@@ -283,9 +283,17 @@ def stage1_resolve(rows: list[dict]) -> None:
                 add_flag(r, "handle_corrected")
             else:
                 add_note(r, f"bio page also links {field} @{', @'.join(cands)}; kept input @{stored}")
+        od = list(dict.fromkeys(l["value"] for l in links if l["kind"] in ("opendorse", "opendorse_short")))
+        if len(od) > 2:
+            # A roster carousel with teammates' profiles: keep only links that carry the athlete's name.
+            keep = [u for u in od if handle_name_score(u.rsplit("/", 1)[-1], r["name"]) > 0]
+            add_note(r, f"bio page lists {len(od)} Opendorse links (teammates); kept {len(keep)} with this name")
+            od = keep
+        for u in od:
+            r["opendorse_links"].append({"url": u, "source": r["bio_url"]})
         for l in links:
             if l["kind"] in ("opendorse", "opendorse_short"):
-                r["opendorse_links"].append({"url": l["value"], "source": r["bio_url"]})
+                continue
             elif l["kind"] == "linkinbio":
                 r["linkinbio"].append(l["value"])
             elif l["kind"] == "linkedin" and not r["linkedin_url"]:
@@ -422,8 +430,10 @@ def judge_opendorse(r: dict, title: str, desc: str, explicit: bool) -> tuple[str
         last_ok = norm_key(split_name(p["name"])["last"]) == norm_key(r["last"])
         if not (explicit and last_ok):
             return "", f"name differs ({p['name']})"
-    blob = f"{p['position']} {p['team']} {desc}"
-    if OTHER_SPORT.search(p["position"] + " " + p["team"]) or (OTHER_SPORT.search(desc) and not re.search(r"football", desc, re.I)):
+    other = OTHER_SPORT.search(p["position"] + " " + p["team"]) or (
+        OTHER_SPORT.search(desc) and not re.search(r"football", desc, re.I))
+    plays_football = bool(FOOTBALL_POS.search(p["position"]))
+    if other and not plays_football:
         return "", f"different sport ({p['position'] or ''} {p['team'] or ''})".strip()
     if p["team"]:
         verdicts = [team_matches_school(p["team"], s) for s in [r["school"]] + r["prev_schools"]]

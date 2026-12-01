@@ -135,9 +135,20 @@ def cmd_social(args):
     counter = DailyCounter(s.workdir / f"{args.platform}_daily_counter.json", args.cap or s.social_daily_cap)
     print(f"{args.platform}: {counter.used} profiles already checked today, cap {counter.cap}")
     rows = state.all()
-    stats = run_social(state, rows, args.platform, counter, s.social_delay_range, log, headless=not args.headed)
-    log.close()
+    robots = Fetcher(s, log).allowed
+    stats = run_social(state, rows, args.platform, counter, s.social_delay_range, log, headless=not args.headed,
+                       robots_check=robots)
     print(f"checked {stats['checked']}, new emails {stats['emails']}, remaining {stats['remaining']}")
+    # Follow website / link-in-bio / Opendorse links found on the profiles.
+    rows = state.all()
+    fetcher = Fetcher(s, log)
+    try:
+        run_stage("s2", S.stage2_sites, rows, state, fetcher, s, parallel=True)
+        run_stage("s3", S.stage3_opendorse, rows, state, fetcher, s, parallel=False)
+    except (ChallengeError, KillSwitch) as e:
+        print(f"STOPPED following profile links: {e}", file=sys.stderr)
+        state.put_many(rows)
+    log.close()
     if stats["stopped"]:
         print(f"\nSTOPPED: {stats['stopped']}\nPublic {args.platform} pages are not usable this way right now. "
               f"Nothing was bypassed. The handle list for a data provider is in "

@@ -197,6 +197,9 @@ def eligibility_flags(text: str) -> list[str]:
 def classify_link(href: str) -> tuple[str, str]:
     """Return (kind, value). kinds: instagram, x, tiktok, linkedin, opendorse, linkinbio, mailto, other."""
     href = (href or "").strip()
+    inner = [m.start() for m in re.finditer(r"https?:/{1,2}", href)]
+    if len(inner) > 1:
+        href = href[inner[-1]:]
     low = href.lower()
     if low.startswith("mailto:"):
         return "mailto", href[7:]
@@ -208,7 +211,9 @@ def classify_link(href: str) -> tuple[str, str]:
     path = parts.path
     if host_nowww in ("opendorse.com", "app.opendorse.com") and path.lower().startswith("/profile/"):
         slug = path.split("/")[2] if len(path.split("/")) > 2 else ""
-        return ("opendorse", f"https://opendorse.com/profile/{slug.lower()}") if slug else ("", "")
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9\-]{1,80}", slug):
+            return "", ""
+        return "opendorse", f"https://opendorse.com/profile/{slug.lower()}"
     if host_nowww == "opndr.se":
         return "opendorse_short", href
     for dom, kind in SOCIAL_DOMAINS.items():

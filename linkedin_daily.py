@@ -14,7 +14,7 @@ What it does
 * Opens only the people-search results page ("First Last" School). It never opens a profile,
   connects, follows, messages or clicks anything else.
 * Waits 45-120 seconds (random) between searches; hard cap of 50 searches per day, counted in
-  linkedin_daily_counter.json so the cap survives restarts.
+  ~/.coachreport_linkedin_counter.json so the cap survives restarts and covers every output folder.
 * Stops for the day on any security check, CAPTCHA, "unusual activity", search-limit notice or
   sign-out, and tells you. It never tries to get around these.
 """
@@ -146,7 +146,8 @@ def main():
         reader = csv.DictReader(fh)
         fields = reader.fieldnames
         items = list(reader)
-    counter = DailyCounter(out / "linkedin_daily_counter.json", cap)
+    # One counter per computer (not per output folder), so test runs and the full run share the 50/day limit.
+    counter = DailyCounter(Path.home() / ".coachreport_linkedin_counter.json", cap)
     pending = [i for i in items if i.get("status", "pending") == "pending"]
     if counter.remaining() == 0:
         print(f"Daily limit reached ({counter.used}/{cap}). Queue remaining: {len(pending)}. Run again tomorrow.")

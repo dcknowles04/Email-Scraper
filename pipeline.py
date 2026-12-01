@@ -103,8 +103,16 @@ def cmd_run(args):
         if "2" in wanted:
             run_stage("s2", S.stage2_sites, rows, state, fetcher, s, parallel=True)
         if "3" in wanted:
+            reopened = S.reopen_unchecked_opendorse(fetcher, rows, guess=not args.no_guess)
+            if reopened:
+                state.put_many(rows)
+                print(f"stage 3: {reopened} athletes were never actually checked on Opendorse; checking them now")
             fn = (lambda f, r: S.stage3_opendorse(f, r, guess=not args.no_guess))
             run_stage("s3", fn, rows, state, fetcher, s, parallel=False)
+            left = sum(1 for r in rows if not r["stages"].get("s3") and not r.get("duplicate_of"))
+            if left:
+                print(f"\nOpendorse did not answer for {left} athletes (see hosts skipped below). "
+                      f"Run the same command again later to finish them.")
     except ChallengeError as e:
         print(f"\nSTOPPED: {e}\nA bot check or rate limit was served. Nothing was bypassed. "
               f"Progress is saved; re-run later to continue.", file=sys.stderr)

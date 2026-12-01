@@ -455,6 +455,8 @@ def fetch_opendorse(fetcher: Fetcher, url: str, r: dict) -> tuple[str, str, str]
     """Returns (profile_url or '', title, description). A redirect to the homepage means no profile."""
     res = fetcher.get(url, r["row_id"], "s3")
     checked(r, url)
+    if res.error:
+        r["_s3_error"] = res.error  # no real answer (network error / site skipped): check again next run
     if not res.ok:
         return "", "", ""
     final = res.final_url or url
@@ -479,6 +481,8 @@ def stage3_opendorse(fetcher: Fetcher, r: dict, guess: bool = True) -> None:
         if "opndr.se" in url:
             res = fetcher.get(url, r["row_id"], "s3-short")
             checked(r, url)
+            if res.error:
+                r["_s3_error"] = res.error
             if not res.ok:
                 continue
             k, v = X.classify_link(res.final_url or "")
@@ -518,7 +522,30 @@ def stage3_opendorse(fetcher: Fetcher, r: dict, guess: bool = True) -> None:
     if best[0]:
         r["opendorse_url"], r["opendorse_confidence"], r["opendorse_title"] = best[0], best[1], best[2]
         add_note(r, f"opendorse {best[1]}: {best[3]}")
+    err = r.pop("_s3_error", "")
+    if err and best[1] != "verified":
+        r["stages"].pop("s3", None)  # incomplete: retried on the next run
+        return
     r["stages"]["s3"] = now_iso()
+
+
+def opendorse_candidates(r: dict, guess: bool = True) -> list[str]:
+    urls = [o["url"] for o in r.get("opendorse_links", [])]
+    if guess:
+        urls += [f"https://opendorse.com/profile/{slug}" for slug in opendorse_slugs(r["name"])]
+    return urls
+
+
+def reopen_unchecked_opendorse(fetcher: Fetcher, rows: list[dict], guess: bool = True) -> int:
+    """Rows marked done whose Opendorse pages never got a real answer (not in the cache) are checked again."""
+    n = 0
+    for r in rows:
+        if not r["stages"].get("s3") or r.get("duplicate_of") or r.get("opendorse_confidence") == "verified":
+            continue
+        if any(fetcher.cached(u) is None for u in opendorse_candidates(r, guess)):
+            r["stages"].pop("s3", None)
+            n += 1
+    return n
 
 
 # ======================================================================== email ownership

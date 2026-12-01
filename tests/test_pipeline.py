@@ -189,3 +189,23 @@ def test_concurrent_cache_writes_same_url(tmp_path):
     assert not errors
     assert f.cached("https://school.edu/robots.txt").text == "ok"
     assert not list((tmp_path / "cache").rglob("*.tmp"))
+
+
+def test_opendorse_errors_are_retried():
+    rows = make_rows([("Raleek Brown", "", "")])
+    r = rows[0]
+    r["school"] = "Texas"
+
+    class Down(FakeFetcher):
+        def get(self, url, row_id="", stage="", **kw):
+            return FetchResult(url=url, error="host skipped: 5 consecutive errors")
+
+    S.stage3_opendorse(Down({}), r)
+    assert "s3" not in r["stages"]  # not marked done; next run checks again
+
+    class Cache:
+        def cached(self, url):
+            return None
+
+    r["stages"]["s3"] = "old"
+    assert S.reopen_unchecked_opendorse(Cache(), rows) == 1 and "s3" not in r["stages"]

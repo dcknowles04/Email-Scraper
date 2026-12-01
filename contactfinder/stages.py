@@ -161,7 +161,7 @@ def stage0_clean(rows: list[dict]) -> None:
 def find_bio_on_roster(fetcher: Fetcher, r: dict) -> str:
     if not r["roster_url"]:
         return ""
-    res = fetcher.get(r["roster_url"], r["row_id"], "s1-roster")
+    res = fetcher.get(r["roster_url"], r["row_id"], "s1-roster", raise_on_challenge=False)
     if not res.ok:
         return ""
     soup = X.soup_of(res.text)
@@ -192,12 +192,13 @@ def stage1_fetch(fetcher: Fetcher, r: dict) -> None:
             add_flag(r, "no_bio_url")
             r["stages"]["s1"] = now_iso()
             return
-    res = fetcher.get(url, r["row_id"], "s1-bio")
+    # A school site that serves a bot check is skipped (host only, never bypassed); the row is retried next run.
+    res = fetcher.get(url, r["row_id"], "s1-bio", raise_on_challenge=False)
     checked(r, url)
     if not res.ok:
         add_flag(r, "bio_page_unavailable")
         add_note(r, f"bio page {res.status or res.error}")
-        if res.status:  # a real answer (404, 403...) is final; network errors are retried next run
+        if res.status and not res.error:  # a real answer (404, 410...) is final; errors/bot checks retried next run
             r["stages"]["s1"] = now_iso()
         else:
             r["stages"]["s1_failed"] = now_iso()
@@ -338,7 +339,7 @@ def stage2_sites(fetcher: Fetcher, r: dict) -> None:
         return
     targets = [(u, "link-in-bio") for u in r["linkinbio"]] + [(u, "personal site") for u in r["personal_sites"]]
     for url, kind in targets[:6]:
-        res = fetcher.get(url, r["row_id"], "s2")
+        res = fetcher.get(url, r["row_id"], "s2", raise_on_challenge=False)
         checked(r, url)
         if not res.ok:
             add_note(r, f"{kind} {url}: {res.status or res.error}")
@@ -357,7 +358,7 @@ def stage2_sites(fetcher: Fetcher, r: dict) -> None:
             for c in list(dict.fromkeys(contacts))[:2]:
                 if c.rstrip("/") == (res.final_url or url).rstrip("/"):
                     continue
-                cres = fetcher.get(c, r["row_id"], "s2-contact")
+                cres = fetcher.get(c, r["row_id"], "s2-contact", raise_on_challenge=False)
                 checked(r, c)
                 if cres.ok:
                     add_site_findings(r, cres.text, cres.final_url or c, "personal site contact page")
@@ -400,13 +401,14 @@ def parse_opendorse_title(title: str) -> dict:
     rest = parts[1:]
     if re.fullmatch(r"(jr|sr|ii|iii|iv|v)\.?", rest[0], re.I) if rest else False:
         out["name"] += ", " + rest.pop(0)
-    if len(rest) >= 2:
-        out["position"], out["team"] = rest[0], ", ".join(rest[1:])
-    elif len(rest) == 1:
-        if FOOTBALL_POS.fullmatch(rest[0]) or OTHER_SPORT.search(rest[0]) or len(rest[0]) <= 3:
-            out["position"] = rest[0]
-        else:
-            out["team"] = rest[0]
+    if not rest:
+        return out
+    # "Name, Linebacker, Defensive End, Defensive Line, Chattanooga Mocs": the team is the last part.
+    last = rest[-1]
+    if FOOTBALL_POS.fullmatch(last) or (OTHER_SPORT.fullmatch(last)) or len(last) <= 3:
+        out["position"] = ", ".join(rest)
+    else:
+        out["position"], out["team"] = ", ".join(rest[:-1]), last
     return out
 
 

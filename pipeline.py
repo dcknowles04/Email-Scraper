@@ -51,8 +51,26 @@ def progress(tag: str, rows: list[dict], done: int, total: int, fetcher: Fetcher
           f"hosts skipped {len(fetcher.blocked_hosts)}", flush=True)
 
 
+def interleave_by_host(rows: list[dict]) -> list[dict]:
+    """Round-robin rows across school sites (the input is sorted by school, which serializes workers)."""
+    from collections import OrderedDict
+    from urllib.parse import urlsplit
+    groups: OrderedDict[str, list] = OrderedDict()
+    for r in rows:
+        host = (urlsplit(r.get("bio_url") or r.get("roster_url") or "").hostname or "")
+        groups.setdefault(host, []).append(r)
+    out, queues = [], [list(g) for g in groups.values()]
+    while queues:
+        queues = [q for q in queues if q]
+        for q in queues:
+            out.append(q.pop(0))
+    return out
+
+
 def run_stage(name, fn, rows, state, fetcher, s: Settings, parallel: bool):
     todo = [r for r in rows if not r["stages"].get(name)]
+    if parallel:
+        todo = interleave_by_host(todo)  # spread each chunk over many schools so the workers run in parallel
     total = len(todo)
     for i in range(0, total, s.chunk_size):
         chunk = todo[i:i + s.chunk_size]

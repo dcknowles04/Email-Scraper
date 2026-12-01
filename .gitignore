@@ -1,0 +1,14 @@
+# Athlete data and run outputs stay local: this repository is public.
+data/
+output/
+cache/
+*.xlsx
+*.csv
+*.db
+state/
+.linkedin_profile/
+.browser_profile/
+__pycache__/
+*.pyc
+.pytest_cache/
+!tests/fixtures/*.csv

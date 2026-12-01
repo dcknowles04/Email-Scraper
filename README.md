@@ -1,0 +1,97 @@
+# Athlete contact finder (The Coach Report)
+
+Finds the best way to reach graduating college athletes, in this order: **email → LinkedIn →
+Opendorse → Instagram DM → X DM**. Every value comes with its source URL and a confidence label.
+Accuracy beats coverage: anything that cannot be tied to the athlete is left blank.
+
+> **Data stays local.** This repository is public. `.gitignore` excludes `data/`, `output/`,
+> `cache/`, every `.xlsx`/`.csv` and the browser profile folders. Keep it that way.
+
+## Setup
+
+```bash
+pip install -r requirements.txt
+```
+
+```bash
+python -m playwright install chromium   # only needed for stage 4 and LinkedIn
+```
+
+## Run
+
+1. Test on the hand-checked 100 first:
+
+```bash
+python pipeline.py run --input data/100_with_socials.xlsx --out output/test100
+```
+
+```bash
+python evaluate.py --pred output/test100/100_with_socials_contacts.xlsx --truth data/100_with_socials_emails.xlsx --out output/test100/evaluation.md
+```
+
+2. Full list (stages 0–3; resumable, re-run the same command after any interruption):
+
+```bash
+python pipeline.py run --input data/seniors_cleaned.xlsx --out output/full
+```
+
+   Add `--sheets "Likely final year,Review"` to include the Review sheet.
+
+3. Stage 4, public Instagram / X pages, one capped batch per day per platform:
+
+```bash
+python pipeline.py social --out output/full --platform instagram
+```
+
+```bash
+python pipeline.py social --out output/full --platform x
+```
+
+4. Stage 5, LinkedIn, once a day on your own computer (you sign in yourself in the window it opens):
+
+```bash
+python linkedin_daily.py --out output/full
+```
+
+5. Refresh the workbook and summary at any time:
+
+```bash
+python pipeline.py export --out output/full
+```
+
+## Outputs (in `--out`)
+
+| file | what |
+|---|---|
+| `<input>_contacts.xlsx` | copy of the input with the contact columns added (original never modified) |
+| `summary.md` | hit rates by division and source, athlete vs. agency emails, most common agencies |
+| `run_log.csv` | one line per request: time, row, stage, URL, status, cache hit, result |
+| `linkedin_queue.csv` | athletes still without email; no-contact athletes first; status per search |
+| `social_handles_for_provider.csv` | one handle per row with a platform column, for a creator-data provider |
+| `state.db` | checkpointed per-row state (resume point) |
+
+Added columns: `best_contact_method`, `best_contact_value`, `email`, `email_alt`, `email_owner`,
+`email_source`, `linkedin_url`, `linkedin_confidence`, `opendorse_url`, `opendorse_confidence`,
+`instagram_status`, `x_status`, `instagram_handle_used`, `x_handle_used`, `rep_handle`, `phone`,
+`flags`, `contact_notes`, `sources_checked`, `checked_at`.
+
+## How each stage works
+
+| stage | what it reads | pace |
+|---|---|---|
+| 0 clean | the input file: names (Jr./II/III), previous schools, handles, duplicates, common names | local |
+| 1 bio pages | each roster bio page (finds it on the roster page when `bio_url` is missing). Site header/footer/nav are stripped and links that appear on many bios of one school (school accounts) are dropped. Extracts handles, Opendorse links, link-in-bio and personal sites, LinkedIn, emails, rep handles, eligibility hints, contact phone numbers | 1 req/s per host, robots.txt honored |
+| 2 sites | link-in-bio pages and personal sites, plus one or two same-site contact pages. `mailto:`, plain-text and Cloudflare-protected emails | 1 req/s per host (2 s for Linktree/Beacons) |
+| 3 Opendorse | links found in stages 1–2 (short links resolved), then `opendorse.com/profile/first-last[-suffix]`. A redirect to the homepage = no profile. Title `Name, Position, Team - NIL Profile - Opendorse` is checked: team = current or previous school → `verified`; no team → `possible` (rejected for common names); other school or other sport → rejected and noted | 1 req / 2 s |
+| 4 Instagram / X | logged-out public profile pages in a clean browser, never a personal session or internal API. Status, bio emails, "business inquiries: @rep" | 20–60 s random, 300/day/platform |
+| 5 LinkedIn | search results page only, verified from the result card (school, previous school, hometown) | 45–120 s random, **hard cap 50/day** |
+
+Stop rules: any bot check, CAPTCHA, login wall, "unusual activity" or rate-limit page stops that
+stage (school sites: that one host is skipped) and is reported. Nothing tries to get around them.
+25 consecutive request errors stop the run. Emails are never guessed or constructed.
+
+## Tests
+
+```bash
+python -m pytest -q tests
+```

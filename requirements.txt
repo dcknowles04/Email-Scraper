@@ -1,0 +1,9 @@
+pandas>=2.0
+openpyxl>=3.1
+requests>=2.31
+beautifulsoup4>=4.12
+lxml>=5.0
+# Stage 4 (public Instagram/X pages) and Stage 5 (LinkedIn) only:
+playwright>=1.45
+# Tests:
+pytest>=8.0

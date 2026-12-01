@@ -35,6 +35,8 @@ class Settings:
     # A single school site is skipped (not the whole run) after this many consecutive errors.
     max_host_errors: int = 5
     respect_robots: bool = True
+    # When the whole internet connection drops (Wi-Fi / power), wait this long for it before stopping.
+    max_offline_wait: float = 3 * 3600
     # Stage 4 (Instagram / X public pages).
     social_daily_cap: int = 300
     social_delay_range: tuple = (20.0, 60.0)

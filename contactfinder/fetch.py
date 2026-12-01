@@ -111,6 +111,7 @@ class Fetcher:
         self._host_locks: dict[str, threading.Lock] = {}
         self._host_last: dict[str, float] = {}
         self._meta_lock = threading.Lock()
+        self._net_lock = threading.Lock()
         self._robots: dict[str, RobotFileParser | None] = {}
         self.consecutive_errors = 0
         self.host_errors: dict[str, int] = {}
@@ -202,6 +203,46 @@ class Fetcher:
             with self._meta_lock:
                 self._robots[base] = rp
 
+    # ---------- connection drops ----------
+    NET_CHECK_URLS = ("https://www.apple.com/library/test/success.html", "https://www.google.com/generate_204")
+
+    def internet_up(self) -> bool:
+        for u in self.NET_CHECK_URLS:
+            try:
+                self.session.head(u, timeout=8)
+                return True
+            except requests.RequestException:
+                continue
+        return False
+
+    def wait_for_internet(self) -> bool:
+        """If the whole connection is down, pause (up to max_offline_wait) instead of failing every request.
+        Returns True if the connection was down and came back (worth retrying), False otherwise."""
+        if self.offline:
+            return False
+        with self._net_lock:
+            if self.internet_up():
+                return self._was_down_recently()
+            print(f"[{time.strftime('%H:%M:%S')}] Internet connection looks down; pausing until it is back "
+                  f"(up to {int(self.s.max_offline_wait / 60)} minutes)...", flush=True)
+            self.log.write("", "network", "", 0, False, "connection down: waiting")
+            waited = 0.0
+            while waited < self.s.max_offline_wait:
+                time.sleep(30)
+                waited += 30
+                if self.internet_up():
+                    print(f"[{time.strftime('%H:%M:%S')}] Connection is back after {int(waited / 60)} min; continuing.",
+                          flush=True)
+                    self.log.write("", "network", "", 0, False, f"connection back after {int(waited)}s")
+                    self._last_recovery = time.monotonic()
+                    return True
+            raise KillSwitch(f"no internet connection for {int(waited / 60)} minutes; progress is saved, "
+                             f"run the same command again when you are back online")
+
+    def _was_down_recently(self) -> bool:
+        # Another thread just waited out the outage: this request should be retried too.
+        return time.monotonic() - getattr(self, "_last_recovery", -1e9) < 120
+
     # ---------- fetch ----------
     def get(self, url: str, row_id: str = "", stage: str = "", allow_redirects: bool = True,
             raise_on_challenge: bool = True) -> FetchResult:
@@ -234,6 +275,15 @@ class Fetcher:
                     r.final_url = requests.compat.urljoin(url, resp.headers.get("Location", ""))
             except requests.RequestException as e:
                 r = FetchResult(url=url, error=f"{e.__class__.__name__}")
+                if isinstance(e, (requests.ConnectionError, requests.Timeout)) and self.wait_for_internet():
+                    # The connection dropped (Wi-Fi / power) and is back: try this page once more.
+                    try:
+                        resp = self.session.get(url, timeout=self.s.timeout, allow_redirects=allow_redirects)
+                        self.network_requests += 1
+                        r = FetchResult(url=url, final_url=resp.url, status=resp.status_code,
+                                        history=[h.url for h in resp.history], text=resp.text)
+                    except requests.RequestException as e2:
+                        r = FetchResult(url=url, error=f"{e2.__class__.__name__}")
             finally:
                 self._host_last[host] = time.monotonic()
 

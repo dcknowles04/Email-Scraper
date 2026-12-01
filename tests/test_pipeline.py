@@ -209,3 +209,31 @@ def test_opendorse_errors_are_retried():
 
     r["stages"]["s3"] = "old"
     assert S.reopen_unchecked_opendorse(Cache(), rows) == 1 and "s3" not in r["stages"]
+
+
+def test_waits_for_dropped_connection_then_retries(tmp_path, monkeypatch):
+    import requests
+    from contactfinder.config import Settings
+    from contactfinder.fetch import Fetcher, RunLog
+    s = Settings(workdir=tmp_path, cache_dir=tmp_path / "c", respect_robots=False, default_delay=0)
+    f = Fetcher(s, RunLog(tmp_path / "log.csv"))
+    calls = {"get": 0, "up": 0}
+
+    class Resp:
+        status_code, url, history, text, headers, is_redirect = 200, "https://opendorse.com/x", [], "<title>t</title>", {"Content-Type": "text/html"}, False
+
+    def get(url, **kw):
+        calls["get"] += 1
+        if calls["get"] == 1:
+            raise requests.ConnectionError("wifi down")
+        return Resp()
+
+    def up():
+        calls["up"] += 1
+        return calls["up"] >= 2  # down at first check, back on the next
+
+    monkeypatch.setattr(f.session, "get", get)
+    monkeypatch.setattr(f, "internet_up", up)
+    monkeypatch.setattr("contactfinder.fetch.time.sleep", lambda s: None)
+    r = f.get("https://opendorse.com/x")
+    assert r.ok and calls["get"] == 2 and f.consecutive_errors == 0

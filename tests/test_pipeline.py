@@ -163,3 +163,29 @@ def test_challenge_detection():
     assert looks_like_challenge(403, "<title>Just a moment...</title>")
     assert looks_like_challenge(429, "")
     assert not looks_like_challenge(200, "<html>roster</html>")
+
+
+def test_concurrent_cache_writes_same_url(tmp_path):
+    """Many threads caching the same URL (e.g. one school's robots.txt) must not crash."""
+    import threading
+    from contactfinder.config import Settings
+    from contactfinder.fetch import Fetcher, RunLog
+    s = Settings(workdir=tmp_path, cache_dir=tmp_path / "cache")
+    f = Fetcher(s, RunLog(tmp_path / "log.csv"))
+    errors = []
+
+    def write():
+        try:
+            for _ in range(20):
+                f._store(FetchResult(url="https://school.edu/robots.txt", final_url="x", status=200, text="ok"))
+        except Exception as e:  # pragma: no cover
+            errors.append(e)
+
+    threads = [threading.Thread(target=write) for _ in range(20)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
+    assert f.cached("https://school.edu/robots.txt").text == "ok"
+    assert not list((tmp_path / "cache").rglob("*.tmp"))

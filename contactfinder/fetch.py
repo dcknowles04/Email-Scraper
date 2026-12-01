@@ -9,9 +9,11 @@ import csv
 import gzip
 import hashlib
 import json
+import os
 import random
 import threading
 import time
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -136,7 +138,8 @@ class Fetcher:
     def _store(self, r: FetchResult) -> None:
         p = self._cache_path(r.url)
         p.parent.mkdir(parents=True, exist_ok=True)
-        tmp = p.with_suffix(".tmp")
+        # Unique temp name per writer: two threads may cache the same URL at the same moment.
+        tmp = p.with_name(f"{p.name}.{os.getpid()}.{threading.get_ident()}.{uuid.uuid4().hex[:8]}.tmp")
         with gzip.open(tmp, "wt", encoding="utf-8") as fh:
             json.dump({"url": r.url, "final_url": r.final_url, "status": r.status, "text": r.text,
                        "error": r.error, "history": r.history,
@@ -169,6 +172,12 @@ class Fetcher:
             return True
         parts = urlsplit(url)
         base = f"{parts.scheme}://{parts.netloc}"
+        with self._lock_for("robots:" + base):  # one robots.txt fetch per site, even with many threads
+            self._load_robots(base)
+        rp = self._robots.get(base)
+        return True if rp is None else rp.can_fetch(USER_AGENT, url)
+
+    def _load_robots(self, base: str) -> None:
         with self._meta_lock:
             known = base in self._robots
         if not known:
@@ -192,8 +201,6 @@ class Fetcher:
                 rp = None  # no robots.txt (or unreachable) -> allowed
             with self._meta_lock:
                 self._robots[base] = rp
-        rp = self._robots.get(base)
-        return True if rp is None else rp.can_fetch(USER_AGENT, url)
 
     # ---------- fetch ----------
     def get(self, url: str, row_id: str = "", stage: str = "", allow_redirects: bool = True,

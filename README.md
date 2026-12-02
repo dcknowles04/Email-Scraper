@@ -73,8 +73,16 @@ python opendorse_targets.py --out output/full
    `outreach/message.txt`):
 
 ```bash
+python outreach/build_targets.py --out output/full
+```
+
+```bash
 python outreach/dm_assist.py --out output/full --platform instagram
 ```
+
+   The list puts seasons that are over first (D-II/D-III/NAIA, then FCS, then FBS), and within that the
+   most certain graduates (5th/6th year, graduate, redshirt senior) before seniors. Add
+   `--confidence high` to message only the most certain graduates.
 
 ## Outputs (in `--out`)
 

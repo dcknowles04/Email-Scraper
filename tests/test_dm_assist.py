@@ -27,3 +27,29 @@ def test_selection_rules():
     statuses = {"S:7": {"instagram_status": "unavailable"}}
     got = [x["row_id"] for x in pick_targets(targets, tracker, statuses, "instagram", {"1"})]
     assert got == ["S:1", "S:5"]
+
+
+def test_build_targets_orders_certain_graduates_first():
+    import pandas as pd
+    from outreach.build_targets import build
+    df = pd.DataFrame([
+        {"name": "A Senior", "school": "Findlay", "division": "D-II", "class_year_normalized": "Senior",
+         "position_group": "WR", "instagram_handle_used": "asenior", "instagram_status": "not_checked", "flags": ""},
+        {"name": "B Fifth", "school": "Findlay", "division": "D-II", "class_year_normalized": "5th Year",
+         "position_group": "WR", "instagram_handle_used": "bfifth", "instagram_status": "not_checked", "flags": ""},
+        {"name": "C Fbs", "school": "Texas", "division": "FBS", "class_year_normalized": "Graduate",
+         "position_group": "DB", "instagram_handle_used": "cfbs", "instagram_status": "not_checked", "flags": ""},
+        {"name": "D Maybe", "school": "Findlay", "division": "D-II", "class_year_normalized": "5th Year",
+         "position_group": "DB", "instagram_handle_used": "dmaybe", "instagram_status": "not_checked",
+         "flags": "may_not_be_graduating"},
+        {"name": "E Gone", "school": "Findlay", "division": "D-II", "class_year_normalized": "5th Year",
+         "position_group": "LB", "instagram_handle_used": "egone", "instagram_status": "unavailable", "flags": ""},
+    ])
+    rows = build(df, "S")
+    assert [(r["name"], r["wave"], r["graduation_confidence"]) for r in rows] == [
+        ("B Fifth", "1", "high"), ("A Senior", "1", "medium"), ("C Fbs", "3", "high"), ("D Maybe", "hold", "")]
+
+
+def test_high_confidence_only_option():
+    targets = [dict(t("S:1"), graduation_confidence="high"), dict(t("S:2"), graduation_confidence="medium")]
+    assert [x["row_id"] for x in pick_targets(targets, [], {}, "instagram", {"1"}, "high")] == ["S:1"]

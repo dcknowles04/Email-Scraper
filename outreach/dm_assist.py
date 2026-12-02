@@ -4,7 +4,8 @@
     python outreach/dm_assist.py --out output/full --platform instagram
     python outreach/dm_assist.py --out output/full --platform x
 
-For each athlete in <out>/opendorse_targets.csv (wave 1 by default) it:
+For each athlete in <out>/outreach_targets.csv (built by outreach/build_targets.py; wave 1 by default,
+most-certain graduates first) it:
   1. shows who they are,
   2. copies their personal message (outreach/message.txt, filled in) to your clipboard,
   3. opens their profile in your normal browser.
@@ -94,13 +95,16 @@ def load_statuses(out: Path) -> dict:
     return {f"{xl.sheet_names[0]}:{i}": {c: df.at[i, c] for c in cols} for i in df.index}
 
 
-def pick_targets(targets: list[dict], tracker: list[dict], statuses: dict, platform: str, waves: set) -> list[dict]:
+def pick_targets(targets: list[dict], tracker: list[dict], statuses: dict, platform: str, waves: set,
+                 confidence: str = "all") -> list[dict]:
     field = "instagram" if platform == "instagram" else "x"
     done_any = {t["row_id"] for t in tracker if t["status"] in DONE_ANY}
     done_here = {t["row_id"] for t in tracker if t["platform"] == platform and t["status"] != "skipped"}
     out = []
     for t in targets:
         if t.get("wave") not in waves or not t.get(field):
+            continue
+        if confidence == "high" and t.get("graduation_confidence") != "high":
             continue
         if t["row_id"] in done_any or t["row_id"] in done_here:
             continue
@@ -128,12 +132,14 @@ def main():
     ap.add_argument("--platform", choices=["instagram", "x"], required=True)
     ap.add_argument("--cap", type=int, default=15, help="DMs sent per platform per day")
     ap.add_argument("--waves", default="1", help="comma-separated waves from opendorse_targets.csv, e.g. 1,2")
+    ap.add_argument("--confidence", choices=["high", "all"], default="all",
+                    help="high = only 5th/6th-year, graduate and redshirt seniors (the list already puts them first)")
     ap.add_argument("--message", default=str(HERE / "message.txt"))
     args = ap.parse_args()
     out = Path(args.out)
-    tpath = out / "opendorse_targets.csv"
+    tpath = out / "outreach_targets.csv"
     if not tpath.exists():
-        sys.exit(f"{tpath} not found. Run `python opendorse_targets.py --out {out}` first.")
+        sys.exit(f"{tpath} not found. Run `python outreach/build_targets.py --out {out}` first.")
     with open(tpath, newline="", encoding="utf-8") as fh:
         targets = list(csv.DictReader(fh))
     track_path = out / "dm_tracker.csv"
@@ -146,8 +152,10 @@ def main():
     if counter.used >= counter.cap:
         print(f"Already sent {counter.used}/{counter.cap} {args.platform} DMs today. Run again tomorrow.")
         return
-    queue = pick_targets(targets, tracker, load_statuses(out), args.platform, set(args.waves.split(",")))
-    print(f"{len(queue)} athletes to message on {args.platform} (waves {args.waves}); "
+    queue = pick_targets(targets, tracker, load_statuses(out), args.platform, set(args.waves.split(",")),
+                         args.confidence)
+    print(f"{len(queue)} athletes to message on {args.platform} (waves {args.waves}, "
+          f"{'high confidence only' if args.confidence == 'high' else 'high confidence first'}); "
           f"{counter.used}/{counter.cap} sent today.")
     field = "instagram" if args.platform == "instagram" else "x"
     for t in queue:
@@ -157,7 +165,8 @@ def main():
         msg = render(template, t)
         url = profile_url(args.platform, t[field])
         print("\n" + "=" * 70)
-        print(f"{t['name']}  |  {t['school']} ({t['division']})  |  {t.get('position', '')}  |  @{t[field]}")
+        print(f"{t['name']}  |  {t['school']} ({t['division']})  |  {t.get('position', '')}  |  "
+              f"{t.get('class_year', '')} ({t.get('graduation_confidence', '')} confidence)  |  @{t[field]}")
         print("-" * 70 + "\n" + msg + "\n" + "-" * 70)
         print("Message copied to clipboard. Profile opening in your browser."
               if copy_to_clipboard(msg) else "Copy the message above. Profile opening in your browser.")

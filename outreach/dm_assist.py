@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Hand-sent Instagram / X DMs: the script prepares each message, you send it yourself.
 
-    python outreach/dm_assist.py --out output/full --platform instagram
-    python outreach/dm_assist.py --out output/full --platform x
+    python outreach/dm_assist.py --out output/full
 
 For each athlete in <out>/outreach_targets.csv (built by outreach/build_targets.py; wave 1 by default,
 most-certain graduates first) it:
@@ -17,7 +16,8 @@ You click Message, paste, send, and answer in Terminal:
 Nothing here controls the browser or logs in. It stops at 15 sent per platform per day
 (~/.coachreport_dm_counter.json) and at 3 sent per school per day (counted from dm_tracker.csv, so it
 holds across runs); athletes past the school limit wait for another day. It never messages an athlete
-twice (on either platform) and records everything in <out>/dm_tracker.csv. It only reads the pipeline's files; it never changes them.
+twice (on either platform) and records everything in <out>/dm_tracker.csv. Anyone who already got the portal message on X
+(outreach/portal_assist.py) is left out. It only reads the pipeline's files; it never changes them.
 """
 from __future__ import annotations
 
@@ -32,13 +32,19 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from contactfinder.names import split_name  # noqa: E402
+from contactfinder.names import norm_key, norm_school, split_name  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 TRACK_FIELDS = ["row_id", "name", "school", "platform", "handle", "status", "sent_at", "note"]
 POSITION_WORDS = {"QB": "QB", "RB": "RB", "WR": "WR", "TE": "TE", "OL": "O-line", "DL": "D-line",
                   "LB": "LB", "DB": "DB", "K/P": "kicker and punter"}
 DONE_ANY = {"sent", "wrong_person"}  # never contact this athlete again, on either platform
+
+
+def person_key(name: str, school: str) -> str:
+    """Same athlete across lists: first + last name and school, punctuation and 'University of' ignored."""
+    n = split_name(name)
+    return f"{norm_key(n['first'])}{norm_key(n['last'])}|{norm_key(norm_school(school))}"
 
 
 def school_phrase(school: str) -> str:
@@ -98,7 +104,7 @@ def load_statuses(out: Path) -> dict:
 
 
 def pick_targets(targets: list[dict], tracker: list[dict], statuses: dict, platform: str, waves: set,
-                 confidence: str = "all") -> list[dict]:
+                 confidence: str = "all", portal_keys: set = frozenset()) -> list[dict]:
     field = "instagram" if platform == "instagram" else "x"
     done_any = {t["row_id"] for t in tracker if t["status"] in DONE_ANY}
     done_here = {t["row_id"] for t in tracker if t["platform"] == platform and t["status"] != "skipped"}
@@ -110,6 +116,8 @@ def pick_targets(targets: list[dict], tracker: list[dict], statuses: dict, platf
             continue
         if t["row_id"] in done_any or t["row_id"] in done_here:
             continue
+        if portal_keys and person_key(t["name"], t["school"]) in portal_keys:
+            continue  # already got the portal (customer) message on X
         st = statuses.get(t["row_id"], {})
         if st.get(f"{field}_status") in ("unavailable", "wrong_account"):
             continue
@@ -147,13 +155,15 @@ def save_tracker(path: Path, rows: list[dict]) -> None:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default="output/full")
-    ap.add_argument("--platform", choices=["instagram", "x"], default="instagram")
+    ap.add_argument("--platform", choices=["instagram"], default="instagram",
+                    help="graduates are messaged on Instagram; X is for portal athletes (outreach/portal_assist.py)")
     ap.add_argument("--cap", type=int, default=15, help="DMs sent per platform per day")
     ap.add_argument("--per-school", type=int, default=3, help="DMs sent per school per day (all platforms)")
     ap.add_argument("--waves", default="1", help="comma-separated waves from opendorse_targets.csv, e.g. 1,2")
     ap.add_argument("--confidence", choices=["high", "all"], default="all",
                     help="high = only 5th/6th-year, graduate and redshirt seniors (the list already puts them first)")
     ap.add_argument("--message", default=str(HERE / "message.txt"))
+    ap.add_argument("--portal-tracker", default="output/portal/portal_tracker.csv")
     args = ap.parse_args()
     out = Path(args.out)
     tpath = out / "outreach_targets.csv"
@@ -171,8 +181,12 @@ def main():
     if counter.used >= counter.cap:
         print(f"Already sent {counter.used}/{counter.cap} {args.platform} DMs today. Run again tomorrow.")
         return
+    portal_keys = set()
+    if Path(args.portal_tracker).exists():
+        with open(args.portal_tracker, newline="", encoding="utf-8") as fh:
+            portal_keys = {person_key(r["name"], r["school"]) for r in csv.DictReader(fh) if r["status"] == "sent"}
     queue = pick_targets(targets, tracker, load_statuses(out), args.platform, set(args.waves.split(",")),
-                         args.confidence)
+                         args.confidence, portal_keys)
     print(f"{len(queue)} athletes to message on {args.platform} (waves {args.waves}, "
           f"{'high confidence only' if args.confidence == 'high' else 'high confidence first'}); "
           f"{counter.used}/{counter.cap} sent today.")

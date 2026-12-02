@@ -77,13 +77,24 @@ python outreach/build_targets.py --out output/full
 ```
 
 ```bash
-python outreach/dm_assist.py --out output/full --platform instagram
+python outreach/dm_assist.py --out output/full
 ```
 
    The list puts seasons that are over first (D-II/D-III/NAIA, then FCS, then FBS), and within that the
    most certain graduates (5th/6th year, graduate, redshirt senior) before seniors. Add
    `--confidence high` to message only the most certain graduates. Athletes whose school already had 3 DMs that day wait
    for the next day (`--per-school` changes the limit).
+
+8. X DMs to transfer-portal athletes (our customers), from your portal scraper's daily Excel file. Newest
+   portal entries first, committed / withdrawn left out, 15 per day; edit the text in
+   `outreach/portal_message.txt`. Nobody gets both the graduate and the portal message.
+
+```bash
+python outreach/portal_assist.py --file ~/Downloads/portal_list.xlsx
+```
+
+   Without `--file` it carries on with the athletes already loaded (`output/portal/portal_athletes.csv`;
+   sends are recorded in `output/portal/portal_tracker.csv`).
 
 ## Outputs (in `--out`)
 

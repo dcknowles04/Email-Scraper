@@ -1,0 +1,310 @@
+#!/usr/bin/env python3
+"""Hand-sent X DMs to transfer-portal athletes (our customers): newest portal entries first.
+
+    python outreach/portal_assist.py --file ~/Downloads/portal_list.xlsx   # add today's file, then start
+    python outreach/portal_assist.py                                         # carry on with what's loaded
+
+Each day's Excel file from your portal scraper is added to <out>/portal_athletes.csv (one row per
+athlete, kept across days; an athlete seen again is updated, not duplicated). Columns are recognised
+by their headers (name, school, position, X handle or profile link, portal post link, date entered,
+status); the X handle is taken from the post link when there's no handle column. The script prints
+which column it used for what, so check that the first time.
+
+Then, for each athlete (newest date entered first; committed / withdrawn athletes left out), it:
+  1. shows who they are and their portal post link,
+  2. copies their message (outreach/portal_message.txt, filled in) to your clipboard,
+  3. opens their X profile in your normal browser.
+You click Message, paste, send, and answer in Terminal:
+
+  Enter = sent      c = can't message (DMs closed / no button)      w = wrong person
+  s = skip for now  q = save and quit
+
+Nothing here controls the browser or logs in. It stops at 15 sent per day (shared X counter in
+~/.coachreport_dm_counter.json), never messages anyone twice, skips anyone who already got the
+graduate message on Instagram, and records everything in <out>/portal_tracker.csv.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import re
+import sys
+import webbrowser
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from contactfinder.names import X_RE, X_RESERVED, clean_text, split_name  # noqa: E402
+from outreach.dm_assist import Counter, copy_to_clipboard, person_key  # noqa: E402
+
+HERE = Path(__file__).resolve().parent
+MASTER_FIELDS = ["key", "name", "school", "position", "x_handle", "post_url", "entered", "status",
+                 "first_seen", "last_seen", "source_file", "file_row"]
+TRACK_FIELDS = ["key", "name", "school", "handle", "status", "sent_at", "note"]
+DONE = {"sent", "wrong_person"}
+SKIP_STATUS = re.compile(r"commit|withdr|signed|enrolled|returning|pulled", re.I)
+
+# Header names (lower case, letters and digits only), best first.
+NAME_COLS = ["name", "fullname", "playername", "athletename", "player", "athlete"]
+FIRST_COLS, LAST_COLS = ["firstname", "first"], ["lastname", "last"]
+SCHOOL_COLS = ["previousschool", "formerschool", "fromschool", "oldschool", "lastschool", "transferringfrom",
+               "from", "school", "college", "currentschool", "team", "previousteam"]
+POSITION_COLS = ["position", "pos", "positions", "primaryposition"]
+STATUS_COLS = ["status", "portalstatus", "commitstatus", "commitmentstatus"]
+HANDLE_HINTS = ["xhandle", "twitterhandle", "handle", "x", "twitter", "xurl", "twitterurl", "xprofile",
+                "twitterprofile", "xusername", "twitterusername", "username", "profile"]
+POST_HINTS = ["post", "postlink", "posturl", "tweet", "tweetlink", "tweeturl", "link", "url", "xpost"]
+X_HOST = re.compile(r"(?:^|//|\.)(?:x|twitter)\.com/", re.I)
+STATUS_URL = re.compile(r"(?:x|twitter)\.com/([A-Za-z0-9_]{1,15})/status/\d+", re.I)
+
+
+def hnorm(h) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(h).lower())
+
+
+def s(v) -> str:
+    v = clean_text(v)
+    return "" if v.lower() in {"nan", "none", "nat"} else v
+
+
+def x_handle(value: str) -> str:
+    """'@name', 'name', 'x.com/name', 'twitter.com/name/status/1' -> 'name' (or '' if not a handle)."""
+    v = s(value)
+    if not v:
+        return ""
+    m = STATUS_URL.search(v)
+    if m:
+        h = m.group(1)
+    elif X_HOST.search(v):
+        h = X_HOST.split(v, 1)[1].split("/")[0].split("?")[0]
+    elif "/" in v or "." in v.strip("@"):
+        return ""
+    else:
+        h = v.strip().lstrip("@")
+    return h if X_RE.match(h) and h.lower() not in X_RESERVED else ""
+
+
+def _pick(headers: dict, wanted: list[str]):
+    for w in wanted:
+        if w in headers:
+            return headers[w]
+    return None
+
+
+def detect_columns(df) -> dict:
+    headers = {}
+    for c in df.columns:
+        headers.setdefault(hnorm(c), c)
+    cols = {"name": _pick(headers, NAME_COLS), "first": None, "last": None,
+            "school": _pick(headers, SCHOOL_COLS), "position": _pick(headers, POSITION_COLS),
+            "status": _pick(headers, STATUS_COLS), "handle": None, "post": None, "entered": None}
+    if not cols["name"]:
+        cols["first"], cols["last"] = _pick(headers, FIRST_COLS), _pick(headers, LAST_COLS)
+    # Date entered: a header mentioning entered / portal date, else any date-like header.
+    dates = [c for c in df.columns if re.search(r"enter|portal.?date|date", str(c), re.I)]
+    dates.sort(key=lambda c: (not re.search(r"enter", str(c), re.I), not re.search(r"portal", str(c), re.I)))
+    cols["entered"] = dates[0] if dates else None
+    # Handle and post columns: decided by what the cells hold, headers break ties.
+    best_post, best_handle = (0, None), (0, None)
+    for c in df.columns:
+        vals = [s(v) for v in df[c].tolist() if s(v)]
+        if not vals:
+            continue
+        post_share = sum(bool(STATUS_URL.search(v)) for v in vals) / len(vals)
+        handle_share = sum(bool(x_handle(v)) and not STATUS_URL.search(v) for v in vals) / len(vals)
+        h = hnorm(c)
+        if post_share >= 0.5 or (h in POST_HINTS and post_share > 0):
+            score = post_share + (0.5 if h in POST_HINTS else 0)
+            if score > best_post[0]:
+                best_post = (score, c)
+        elif h in HANDLE_HINTS and handle_share >= 0.5:
+            if handle_share > best_handle[0]:
+                best_handle = (handle_share, c)
+    cols["post"], cols["handle"] = best_post[1], best_handle[1]
+    return cols
+
+
+def read_portal_file(path: Path) -> tuple[list[dict], dict]:
+    import pandas as pd
+    df = pd.read_excel(path, sheet_name=0, dtype=str) if path.suffix.lower() in (".xlsx", ".xls", ".xlsm") \
+        else pd.read_csv(path, dtype=str)
+    cols = detect_columns(df)
+    if not (cols["name"] or (cols["first"] and cols["last"])):
+        raise SystemExit(f"Couldn't find a name column in {path.name}. Columns are: {list(df.columns)}")
+    if not (cols["handle"] or cols["post"]):
+        raise SystemExit(f"Couldn't find an X handle or X post link column in {path.name}. "
+                         f"Columns are: {list(df.columns)}")
+    entered = pd.to_datetime(df[cols["entered"]], errors="coerce") if cols["entered"] else None
+    rows = []
+    for i in df.index:
+        name = s(df.at[i, cols["name"]]) if cols["name"] else \
+            f"{s(df.at[i, cols['first']])} {s(df.at[i, cols['last']])}".strip()
+        post = s(df.at[i, cols["post"]]) if cols["post"] else ""
+        handle = x_handle(df.at[i, cols["handle"]]) if cols["handle"] else ""
+        handle = handle or x_handle(post)
+        if not name:
+            continue
+        school = s(df.at[i, cols["school"]]) if cols["school"] else ""
+        when = entered[i] if entered is not None else None
+        rows.append({"name": name, "school": school,
+                     "position": s(df.at[i, cols["position"]]) if cols["position"] else "",
+                     "x_handle": handle, "post_url": post if STATUS_URL.search(post) else "",
+                     "entered": when.date().isoformat() if when is not None and not pd.isna(when) else "",
+                     "status": s(df.at[i, cols["status"]]) if cols["status"] else "",
+                     "source_file": path.name, "file_row": str(i + 2),
+                     "key": handle.lower() if handle else person_key(name, school)})
+    return rows, cols
+
+
+def merge(master: list[dict], new: list[dict], today: str) -> tuple[list[dict], int]:
+    by_key = {m["key"]: m for m in master}
+    added = 0
+    for r in new:
+        old = by_key.get(r["key"])
+        if old:
+            for k in ("name", "school", "position", "x_handle", "post_url", "entered", "status"):
+                if r[k]:
+                    old[k] = r[k]
+            old["last_seen"] = today
+        else:
+            by_key[r["key"]] = dict(r, first_seen=today, last_seen=today)
+            master.append(by_key[r["key"]])
+            added += 1
+    return master, added
+
+
+def newest_first(rows: list[dict]) -> list[dict]:
+    """Date entered (newest first); athletes without one by the day their file arrived; then file order."""
+    def k(r):
+        d = r.get("entered") or r.get("first_seen") or ""
+        return (d, r.get("first_seen", ""), -int(r.get("file_row") or 0))
+    return sorted(rows, key=k, reverse=True)
+
+
+def pick(master: list[dict], tracker: list[dict], graduate_keys: set) -> list[dict]:
+    done = {t["key"] for t in tracker if t["status"] in DONE or t["status"] == "cant_message"}
+    out = []
+    for r in newest_first(master):
+        if not r.get("x_handle") or r["key"] in done:
+            continue
+        if SKIP_STATUS.search(r.get("status", "")):
+            continue
+        if person_key(r["name"], r["school"]) in graduate_keys:
+            continue
+        out.append(r)
+    return out
+
+
+def render(template: str, r: dict) -> str:
+    first = split_name(r["name"])["first"] or r["name"]
+
+    class Blank(dict):
+        def __missing__(self, key):
+            return ""
+    return template.format_map(Blank(first=first, school=r.get("school", ""), position=r.get("position", "")))
+
+
+def read_csv(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    with open(path, newline="", encoding="utf-8") as fh:
+        return list(csv.DictReader(fh))
+
+
+def write_csv(path: Path, fields: list[str], rows: list[dict]) -> None:
+    tmp = path.with_suffix(".tmp")
+    with open(tmp, "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=fields, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+    tmp.replace(path)
+
+
+def graduate_keys(path: Path) -> set:
+    """Athletes who already got the graduate message on Instagram (outreach/dm_assist.py)."""
+    return {person_key(t["name"], t["school"]) for t in read_csv(path) if t.get("status") == "sent"}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--file", help="today's Excel (or CSV) file from the portal scraper")
+    ap.add_argument("--out", default="output/portal")
+    ap.add_argument("--cap", type=int, default=15, help="X DMs sent per day")
+    ap.add_argument("--graduate-tracker", default="output/full/dm_tracker.csv")
+    ap.add_argument("--message", default=str(HERE / "portal_message.txt"))
+    ap.add_argument("--open", choices=["profile", "post"], default="profile",
+                    help="what to open in the browser (the post shows their announcement; DM from the profile)")
+    ap.add_argument("--load-only", action="store_true", help="add the file to the list and stop")
+    args = ap.parse_args()
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    master_path, track_path = out / "portal_athletes.csv", out / "portal_tracker.csv"
+    master = read_csv(master_path)
+    today = date.today().isoformat()
+
+    if args.file:
+        path = Path(args.file).expanduser()
+        if not path.exists():
+            sys.exit(f"{path} not found.")
+        new, cols = read_portal_file(path)
+        print(f"Read {path.name}: {len(new)} athletes. Columns used:")
+        for k, v in cols.items():
+            if v is not None:
+                print(f"  {k:>8} <- {v}")
+        if not cols["entered"]:
+            print("  (no date-entered column: athletes are ordered by the day their file was added, "
+                  "then by their order in the file)")
+        no_handle = sum(1 for r in new if not r["x_handle"])
+        master, added = merge(master, new, today)
+        write_csv(master_path, MASTER_FIELDS, master)
+        print(f"{added} new athletes added, {len(new) - added} already on the list (updated). "
+              f"{no_handle} have no X handle and can't be messaged.")
+        if args.load_only:
+            return
+    if not master:
+        sys.exit("No portal athletes loaded yet. Run with --file <today's Excel file>.")
+
+    tracker = read_csv(track_path)
+    template = Path(args.message).read_text(encoding="utf-8").strip()
+    counter = Counter(Path.home() / ".coachreport_dm_counter.json", "x", args.cap)
+    if counter.used >= counter.cap:
+        print(f"Already sent {counter.used}/{counter.cap} X DMs today. Run again tomorrow.")
+        return
+    queue = pick(master, tracker, graduate_keys(Path(args.graduate_tracker)))
+    print(f"{len(queue)} portal athletes to message on X, newest first; {counter.used}/{counter.cap} sent today.")
+    for r in queue:
+        if counter.used >= counter.cap:
+            print(f"\nDaily limit reached ({counter.cap}). Run again tomorrow.")
+            break
+        msg = render(template, r)
+        profile = f"https://x.com/{r['x_handle']}"
+        print("\n" + "=" * 70)
+        print(f"{r['name']}  |  from {r['school'] or '?'}  |  {r.get('position', '')}  |  "
+              f"entered {r.get('entered') or '?'}  |  @{r['x_handle']}")
+        if r.get("post_url"):
+            print(f"portal post: {r['post_url']}")
+        print("-" * 70 + "\n" + msg + "\n" + "-" * 70)
+        print("Message copied to clipboard. X opening in your browser."
+              if copy_to_clipboard(msg) else "Copy the message above. X opening in your browser.")
+        webbrowser.open(r["post_url"] if args.open == "post" and r.get("post_url") else profile)
+        try:
+            ans = input("Enter = sent | c = can't message | w = wrong person | s = skip | q = quit > ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            ans = "q"
+        if ans == "q":
+            break
+        status = {"": "sent", "c": "cant_message", "w": "wrong_person", "s": "skipped"}.get(ans, "skipped")
+        tracker.append({"key": r["key"], "name": r["name"], "school": r["school"], "handle": r["x_handle"],
+                        "status": status,
+                        "sent_at": datetime.now(timezone.utc).isoformat(timespec="seconds") if status == "sent" else "",
+                        "note": ""})
+        if status == "sent":
+            counter.bump()
+        write_csv(track_path, TRACK_FIELDS, tracker)
+    write_csv(track_path, TRACK_FIELDS, tracker)
+    print(f"\nToday on X: {counter.used}/{counter.cap} sent | all-time portal DMs sent: "
+          f"{sum(1 for t in tracker if t['status'] == 'sent')} | tracker: {track_path}")
+
+
+if __name__ == "__main__":
+    main()

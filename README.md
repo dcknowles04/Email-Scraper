@@ -63,6 +63,12 @@ python linkedin_assist.py --out output/full
 python pipeline.py export --out output/full
 ```
 
+6. Opendorse outreach list and tracker (waves by season end, programs and position groups covered first):
+
+```bash
+python opendorse_targets.py --out output/full
+```
+
 ## Outputs (in `--out`)
 
 | file | what |
@@ -72,6 +78,7 @@ python pipeline.py export --out output/full
 | `run_log.csv` | one line per request: time, row, stage, URL, status, cache hit, result |
 | `linkedin_queue.csv` | athletes still without email; no-contact athletes first; status per search |
 | `social_handles_for_provider.csv` | one handle per row with a platform column, for a creator-data provider |
+| `opendorse_targets.csv` | Opendorse outreach list in send order, with waves and tracker columns |
 | `state.db` | checkpointed per-row state (resume point) |
 
 Added columns: `best_contact_method`, `best_contact_value`, `email`, `email_alt`, `email_owner`,

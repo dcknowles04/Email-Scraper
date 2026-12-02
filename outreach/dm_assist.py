@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Hand-sent Instagram / X DMs: the script prepares each message, you send it yourself.
+
+    python outreach/dm_assist.py --out output/full --platform instagram
+    python outreach/dm_assist.py --out output/full --platform x
+
+For each athlete in <out>/opendorse_targets.csv (wave 1 by default) it:
+  1. shows who they are,
+  2. copies their personal message (outreach/message.txt, filled in) to your clipboard,
+  3. opens their profile in your normal browser.
+You click Message, paste, send, and answer in Terminal:
+
+  Enter = sent      c = can't message (DMs closed / no button)      w = wrong person
+  s = skip for now  q = save and quit
+
+Nothing here controls the browser or logs in. It stops at 15 sent per platform per day
+(~/.coachreport_dm_counter.json), never messages an athlete twice (on either platform), and
+records everything in <out>/dm_tracker.csv. It only reads the pipeline's files; it never changes them.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import subprocess
+import sys
+import webbrowser
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from contactfinder.names import split_name  # noqa: E402
+
+HERE = Path(__file__).resolve().parent
+TRACK_FIELDS = ["row_id", "name", "school", "platform", "handle", "status", "sent_at", "note"]
+POSITION_WORDS = {"QB": "QB", "RB": "RB", "WR": "WR", "TE": "TE", "OL": "O-line", "DL": "D-line",
+                  "LB": "LB", "DB": "DB", "K/P": "kicker and punter"}
+DONE_ANY = {"sent", "wrong_person"}  # never contact this athlete again, on either platform
+
+
+def school_phrase(school: str) -> str:
+    return f"the {school}" if school.lower().startswith("university of") else school
+
+
+def position_clause(group: str) -> str:
+    word = POSITION_WORDS.get((group or "").strip().upper())
+    return f", especially {word} guys" if word else ""
+
+
+def render(template: str, t: dict) -> str:
+    first = split_name(t["name"])["first"] or t["name"]
+    return template.format(first=first, school=school_phrase(t["school"]),
+                           position_clause=position_clause(t.get("position_group", "")))
+
+
+def profile_url(platform: str, handle: str) -> str:
+    return f"https://www.instagram.com/{handle}/" if platform == "instagram" else f"https://x.com/{handle}"
+
+
+def copy_to_clipboard(text: str) -> bool:
+    for cmd in (["pbcopy"], ["xclip", "-selection", "clipboard"], ["clip"]):
+        try:
+            subprocess.run(cmd, input=text.encode("utf-8"), check=True)
+            return True
+        except (OSError, subprocess.CalledProcessError):
+            continue
+    return False
+
+
+class Counter:
+    def __init__(self, path: Path, platform: str, cap: int):
+        self.path, self.platform, self.cap = path, platform, cap
+        self.today = date.today().isoformat()
+        self.data = json.loads(path.read_text()) if path.exists() else {}
+
+    @property
+    def used(self) -> int:
+        return int(self.data.get(self.today, {}).get(self.platform, 0))
+
+    def bump(self) -> None:
+        self.data.setdefault(self.today, {})[self.platform] = self.used + 1
+        self.path.write_text(json.dumps(self.data, indent=1))
+
+
+def load_statuses(out: Path) -> dict:
+    """instagram_status / x_status / flags from the pipeline workbook, by row_id (read only)."""
+    books = sorted(out.glob("*_contacts.xlsx"))
+    if not books:
+        return {}
+    import pandas as pd
+    xl = pd.ExcelFile(books[0])
+    df = xl.parse(xl.sheet_names[0], dtype=str).fillna("")
+    cols = [c for c in ("instagram_status", "x_status", "flags") if c in df.columns]
+    return {f"{xl.sheet_names[0]}:{i}": {c: df.at[i, c] for c in cols} for i in df.index}
+
+
+def pick_targets(targets: list[dict], tracker: list[dict], statuses: dict, platform: str, waves: set) -> list[dict]:
+    field = "instagram" if platform == "instagram" else "x"
+    done_any = {t["row_id"] for t in tracker if t["status"] in DONE_ANY}
+    done_here = {t["row_id"] for t in tracker if t["platform"] == platform and t["status"] != "skipped"}
+    out = []
+    for t in targets:
+        if t.get("wave") not in waves or not t.get(field):
+            continue
+        if t["row_id"] in done_any or t["row_id"] in done_here:
+            continue
+        st = statuses.get(t["row_id"], {})
+        if st.get(f"{field}_status") in ("unavailable", "wrong_account"):
+            continue
+        if f"suspect_{field}_handle" in st.get("flags", "") and "handle_corrected" not in st.get("flags", ""):
+            continue
+        out.append(t)
+    return out
+
+
+def save_tracker(path: Path, rows: list[dict]) -> None:
+    tmp = path.with_suffix(".tmp")
+    with open(tmp, "w", newline="", encoding="utf-8") as fh:
+        w = csv.DictWriter(fh, fieldnames=TRACK_FIELDS, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+    tmp.replace(path)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--out", default="output/full")
+    ap.add_argument("--platform", choices=["instagram", "x"], required=True)
+    ap.add_argument("--cap", type=int, default=15, help="DMs sent per platform per day")
+    ap.add_argument("--waves", default="1", help="comma-separated waves from opendorse_targets.csv, e.g. 1,2")
+    ap.add_argument("--message", default=str(HERE / "message.txt"))
+    args = ap.parse_args()
+    out = Path(args.out)
+    tpath = out / "opendorse_targets.csv"
+    if not tpath.exists():
+        sys.exit(f"{tpath} not found. Run `python opendorse_targets.py --out {out}` first.")
+    with open(tpath, newline="", encoding="utf-8") as fh:
+        targets = list(csv.DictReader(fh))
+    track_path = out / "dm_tracker.csv"
+    tracker = []
+    if track_path.exists():
+        with open(track_path, newline="", encoding="utf-8") as fh:
+            tracker = list(csv.DictReader(fh))
+    template = Path(args.message).read_text(encoding="utf-8").strip()
+    counter = Counter(Path.home() / ".coachreport_dm_counter.json", args.platform, args.cap)
+    if counter.used >= counter.cap:
+        print(f"Already sent {counter.used}/{counter.cap} {args.platform} DMs today. Run again tomorrow.")
+        return
+    queue = pick_targets(targets, tracker, load_statuses(out), args.platform, set(args.waves.split(",")))
+    print(f"{len(queue)} athletes to message on {args.platform} (waves {args.waves}); "
+          f"{counter.used}/{counter.cap} sent today.")
+    field = "instagram" if args.platform == "instagram" else "x"
+    for t in queue:
+        if counter.used >= counter.cap:
+            print(f"\nDaily limit reached ({counter.cap}). Run again tomorrow.")
+            break
+        msg = render(template, t)
+        url = profile_url(args.platform, t[field])
+        print("\n" + "=" * 70)
+        print(f"{t['name']}  |  {t['school']} ({t['division']})  |  {t.get('position', '')}  |  @{t[field]}")
+        print("-" * 70 + "\n" + msg + "\n" + "-" * 70)
+        print("Message copied to clipboard. Profile opening in your browser."
+              if copy_to_clipboard(msg) else "Copy the message above. Profile opening in your browser.")
+        webbrowser.open(url)
+        try:
+            ans = input("Enter = sent | c = can't message | w = wrong person | s = skip | q = quit > ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            ans = "q"
+        if ans == "q":
+            break
+        status = {"": "sent", "c": "cant_message", "w": "wrong_person", "s": "skipped"}.get(ans, "skipped")
+        tracker.append({"row_id": t["row_id"], "name": t["name"], "school": t["school"], "platform": args.platform,
+                        "handle": t[field], "status": status,
+                        "sent_at": datetime.now(timezone.utc).isoformat(timespec="seconds") if status == "sent" else "",
+                        "note": ""})
+        if status == "sent":
+            counter.bump()
+        save_tracker(track_path, tracker)
+    save_tracker(track_path, tracker)
+    sent_total = sum(1 for r in tracker if r["status"] == "sent")
+    print(f"\nToday on {args.platform}: {counter.used}/{counter.cap} sent | all-time DMs sent: {sent_total} | "
+          f"tracker: {track_path}")
+
+
+if __name__ == "__main__":
+    main()

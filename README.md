@@ -69,6 +69,13 @@ python pipeline.py export --out output/full
 python opendorse_targets.py --out output/full
 ```
 
+7. Instagram / X DMs, sent by hand with a helper (15 per platform per day; edit the text in
+   `outreach/message.txt`):
+
+```bash
+python outreach/dm_assist.py --out output/full --platform instagram
+```
+
 ## Outputs (in `--out`)
 
 | file | what |

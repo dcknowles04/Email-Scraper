@@ -15,8 +15,9 @@ You click Message, paste, send, and answer in Terminal:
   s = skip for now  q = save and quit
 
 Nothing here controls the browser or logs in. It stops at 15 sent per platform per day
-(~/.coachreport_dm_counter.json), never messages an athlete twice (on either platform), and
-records everything in <out>/dm_tracker.csv. It only reads the pipeline's files; it never changes them.
+(~/.coachreport_dm_counter.json) and at 3 sent per school per day (counted from dm_tracker.csv, so it
+holds across runs); athletes past the school limit wait for another day. It never messages an athlete
+twice (on either platform) and records everything in <out>/dm_tracker.csv. It only reads the pipeline's files; it never changes them.
 """
 from __future__ import annotations
 
@@ -26,6 +27,7 @@ import json
 import subprocess
 import sys
 import webbrowser
+from collections import Counter as Tally
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -117,6 +119,22 @@ def pick_targets(targets: list[dict], tracker: list[dict], statuses: dict, platf
     return out
 
 
+def sent_today_by_school(tracker: list[dict], today: date | None = None) -> Tally:
+    """DMs sent today (your local date), per school, on any platform."""
+    today = today or date.today()
+    tally = Tally()
+    for r in tracker:
+        if r.get("status") != "sent" or not r.get("sent_at"):
+            continue
+        try:
+            day = datetime.fromisoformat(r["sent_at"]).astimezone().date()
+        except ValueError:
+            continue
+        if day == today:
+            tally[r.get("school", "")] += 1
+    return tally
+
+
 def save_tracker(path: Path, rows: list[dict]) -> None:
     tmp = path.with_suffix(".tmp")
     with open(tmp, "w", newline="", encoding="utf-8") as fh:
@@ -129,8 +147,9 @@ def save_tracker(path: Path, rows: list[dict]) -> None:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default="output/full")
-    ap.add_argument("--platform", choices=["instagram", "x"], required=True)
+    ap.add_argument("--platform", choices=["instagram", "x"], default="instagram")
     ap.add_argument("--cap", type=int, default=15, help="DMs sent per platform per day")
+    ap.add_argument("--per-school", type=int, default=3, help="DMs sent per school per day (all platforms)")
     ap.add_argument("--waves", default="1", help="comma-separated waves from opendorse_targets.csv, e.g. 1,2")
     ap.add_argument("--confidence", choices=["high", "all"], default="all",
                     help="high = only 5th/6th-year, graduate and redshirt seniors (the list already puts them first)")
@@ -158,10 +177,15 @@ def main():
           f"{'high confidence only' if args.confidence == 'high' else 'high confidence first'}); "
           f"{counter.used}/{counter.cap} sent today.")
     field = "instagram" if args.platform == "instagram" else "x"
+    per_school = sent_today_by_school(tracker)
+    deferred = 0
     for t in queue:
         if counter.used >= counter.cap:
             print(f"\nDaily limit reached ({counter.cap}). Run again tomorrow.")
             break
+        if per_school[t["school"]] >= args.per_school:
+            deferred += 1
+            continue
         msg = render(template, t)
         url = profile_url(args.platform, t[field])
         print("\n" + "=" * 70)
@@ -184,8 +208,12 @@ def main():
                         "note": ""})
         if status == "sent":
             counter.bump()
+            per_school[t["school"]] += 1
         save_tracker(track_path, tracker)
     save_tracker(track_path, tracker)
+    if deferred:
+        print(f"\n{deferred} athletes passed over today because their school already had "
+              f"{args.per_school} DMs today; they come up again tomorrow.")
     sent_total = sum(1 for r in tracker if r["status"] == "sent")
     print(f"\nToday on {args.platform}: {counter.used}/{counter.cap} sent | all-time DMs sent: {sent_total} | "
           f"tracker: {track_path}")

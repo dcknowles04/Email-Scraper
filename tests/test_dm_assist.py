@@ -53,3 +53,15 @@ def test_build_targets_orders_certain_graduates_first():
 def test_high_confidence_only_option():
     targets = [dict(t("S:1"), graduation_confidence="high"), dict(t("S:2"), graduation_confidence="medium")]
     assert [x["row_id"] for x in pick_targets(targets, [], {}, "instagram", {"1"}, "high")] == ["S:1"]
+
+
+def test_school_limit_counts_todays_sends_on_any_platform():
+    from datetime import date, datetime, timedelta
+    from outreach.dm_assist import sent_today_by_school
+    now = datetime.now().astimezone()
+    tracker = [{"school": "Findlay", "status": "sent", "sent_at": now.isoformat()},
+               {"school": "Findlay", "status": "sent", "sent_at": (now - timedelta(days=1)).isoformat()},
+               {"school": "Findlay", "status": "cant_message", "sent_at": ""},
+               {"school": "Texas", "status": "sent", "sent_at": now.isoformat()}]
+    tally = sent_today_by_school(tracker, date.today())
+    assert tally["Findlay"] == 1 and tally["Texas"] == 1 and tally["Ashland"] == 0

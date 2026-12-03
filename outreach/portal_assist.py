@@ -24,8 +24,8 @@ You click Message, paste, send, and answer in Terminal:
   Enter = sent      c = can't message (DMs closed / no button)      w = wrong person
   s = skip for now  q = save and quit
 
-Nothing here controls the browser or logs in. It stops at 15 sent per day (shared X counter in
-~/.coachreport_dm_counter.json), never messages anyone twice, skips anyone who already got the
+Nothing here controls the browser or logs in. It stops at 20 sent per day (X portal counter in
+~/.coachreport_dm_counter.json; graduates on X are counted apart), never messages anyone twice, skips anyone who already got the
 graduate message on Instagram, and records everything in <out>/portal_tracker.csv.
 """
 from __future__ import annotations
@@ -317,7 +317,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--file", help="today's Excel (or CSV) file from the portal scraper")
     ap.add_argument("--out", default="output/portal")
-    ap.add_argument("--cap", type=int, default=15, help="X DMs sent per day")
+    ap.add_argument("--cap", type=int, default=20, help="portal X DMs sent per day (graduates on X are counted apart)")
     ap.add_argument("--graduate-tracker", default="output/full/dm_tracker.csv")
     ap.add_argument("--message", default=str(HERE / "portal_message.txt"))
     ap.add_argument("--phone", action="store_true",
@@ -373,7 +373,7 @@ def main():
     template = Path(args.message).read_text(encoding="utf-8").strip()
     counter = Counter(Path.home() / ".coachreport_dm_counter.json", "x", args.cap)
     if counter.used >= counter.cap:
-        print(f"Already sent {counter.used}/{counter.cap} X DMs today. Run again tomorrow.")
+        print(f"Already sent {counter.used}/{counter.cap} portal X DMs today. Run again tomorrow.")
         return
     queue = pick(master, tracker, graduate_keys(Path(args.graduate_tracker)))
     print(f"{len(queue)} portal athletes to message on X, newest first; {counter.used}/{counter.cap} sent today.")
@@ -409,7 +409,7 @@ def main():
             counter.bump()
         write_csv(track_path, TRACK_FIELDS, tracker)
     write_csv(track_path, TRACK_FIELDS, tracker)
-    print(f"\nToday on X: {counter.used}/{counter.cap} sent | all-time portal DMs sent: "
+    print(f"\nToday on X (portal): {counter.used}/{counter.cap} sent | all-time portal DMs sent: "
           f"{sum(1 for t in tracker if t['status'] == 'sent')} | tracker: {track_path}")
 
 

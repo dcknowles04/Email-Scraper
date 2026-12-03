@@ -2,6 +2,7 @@
 """Hand-sent Instagram / X DMs: the script prepares each message, you send it yourself.
 
     python outreach/dm_assist.py --out output/full
+    python outreach/dm_assist.py --out output/full --platform x
 
 For each athlete in <out>/outreach_targets.csv (built by outreach/build_targets.py; wave 1 by default,
 most-certain graduates first) it:
@@ -13,7 +14,8 @@ You click Message, paste, send, and answer in Terminal:
   Enter = sent      c = can't message (DMs closed / no button)      w = wrong person
   s = skip for now  q = save and quit
 
-Nothing here controls the browser or logs in. It stops at 15 sent per platform per day
+Nothing here controls the browser or logs in. It stops at 15 sent per platform per day (on X this
+count is separate from the 20 portal athletes a day sent with outreach/portal_assist.py)
 (~/.coachreport_dm_counter.json) and at 2 sent per school per day (counted from dm_tracker.csv, so it
 holds across runs); athletes past the school limit wait for another day. It never messages an athlete
 twice (on either platform) and records everything in <out>/dm_tracker.csv. Anyone who already got the portal message on X
@@ -201,8 +203,8 @@ def save_tracker(path: Path, rows: list[dict]) -> None:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default="output/full")
-    ap.add_argument("--platform", choices=["instagram"], default="instagram",
-                    help="graduates are messaged on Instagram; X is for portal athletes (outreach/portal_assist.py)")
+    ap.add_argument("--platform", choices=["instagram", "x"], default="instagram",
+                    help="instagram or x (X: 15 graduates a day, counted apart from the 20 portal athletes)")
     ap.add_argument("--cap", type=int, default=15, help="DMs sent per platform per day")
     ap.add_argument("--per-school", type=int, default=2, help="DMs sent per school per day (all platforms)")
     ap.add_argument("--waves", default="1", help="comma-separated waves from opendorse_targets.csv, e.g. 1,2")
@@ -225,7 +227,9 @@ def main():
         with open(track_path, newline="", encoding="utf-8") as fh:
             tracker = list(csv.DictReader(fh))
     template = Path(args.message).read_text(encoding="utf-8").strip()
-    counter = Counter(Path.home() / ".coachreport_dm_counter.json", args.platform, args.cap)
+    # Graduates on X have their own count, separate from the portal athletes' X count (portal_assist.py).
+    counter = Counter(Path.home() / ".coachreport_dm_counter.json",
+                      "x_graduates" if args.platform == "x" else args.platform, args.cap)
     if counter.used >= counter.cap:
         print(f"Already sent {counter.used}/{counter.cap} {args.platform} DMs today. Run again tomorrow.")
         return
@@ -275,7 +279,7 @@ def main():
         print(f"\n{deferred} athletes passed over today because their school already had "
               f"{args.per_school} DMs today; they come up again tomorrow.")
     sent_total = sum(1 for r in tracker if r["status"] == "sent")
-    print(f"\nToday on {args.platform}: {counter.used}/{counter.cap} sent | all-time DMs sent: {sent_total} | "
+    print(f"\nToday on {args.platform}{' (graduates)' if args.platform == 'x' else ''}: {counter.used}/{counter.cap} sent | all-time DMs sent: {sent_total} | "
           f"tracker: {track_path}")
 
 

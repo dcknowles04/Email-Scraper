@@ -13,10 +13,20 @@ def t(row_id, name="Delon Hurt", school="University of Findlay", pos="WR", wave=
 def test_message_is_filled_in():
     msg = render(TEMPLATE, t("S:1"))
     assert msg.startswith("Hey Delon! Congrats on finishing your career at the University of Findlay.")
-    assert "$10 for every text conversation you have with a portal athlete about the University of Findlay, especially WR guys." in msg
+    assert "brand-new platform" in msg
+    assert "about the team, coaches, and culture at the University of Findlay. No commitment" in msg
     assert msg.endswith("https://thecoachreport.net\n\nDylan Knowles\nThe Coach Report")
-    other = render(TEMPLATE, t("S:2", name="Sam Campbell, Jr.", school="Texas", pos="Other"))
-    assert "Hey Sam!" in other and "about Texas. No commitment" in other
+    other = render(TEMPLATE, t("S:2", name="Sam Campbell, Jr.", school="Carroll (WI)", pos="Other"))
+    assert "Hey Sam! Congrats on finishing your career at Carroll." in other and "(" not in other
+
+
+def test_school_names_without_state_tags():
+    from outreach.dm_assist import school_phrase
+    assert school_phrase("Saint John's (MN)") == "Saint John's"
+    assert school_phrase("University of St. Francis (IL)") == "the University of St. Francis"
+    assert school_phrase("Washington (St. Louis)") == "WashU"
+    assert school_phrase("The Citadel, The Military College of South Carolina") == "The Citadel"
+    assert school_phrase("Wisconsin-Whitewater") == "Wisconsin-Whitewater"
 
 
 def test_selection_rules():

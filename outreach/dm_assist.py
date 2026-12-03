@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import re
 import subprocess
 import sys
 import webbrowser
@@ -47,7 +48,21 @@ def person_key(name: str, school: str) -> str:
     return f"{norm_key(n['first'])}{norm_key(n['last'])}|{norm_key(norm_school(school))}"
 
 
+# Names athletes actually use, where dropping the state would leave the wrong school or an awkward name.
+SCHOOL_DISPLAY = {"washington (st. louis)": "WashU", "university of california, davis": "UC Davis",
+                  "the citadel, the military college of south carolina": "The Citadel",
+                  "concordia university, saint paul": "Concordia-St. Paul",
+                  "minnesota state university, mankato": "Minnesota State"}
+
+
+def school_name(school: str) -> str:
+    """Plain school name for a message: 'Carroll (WI)' -> 'Carroll' (state tags read like a template)."""
+    school = (school or "").strip()
+    return SCHOOL_DISPLAY.get(school.lower()) or re.sub(r"\s*\([^)]*\)", "", school).strip()
+
+
 def school_phrase(school: str) -> str:
+    school = school_name(school)
     return f"the {school}" if school.lower().startswith("university of") else school
 
 

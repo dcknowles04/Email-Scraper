@@ -14,8 +14,8 @@ You click Message, paste, send, and answer in Terminal:
   Enter = sent      c = can't message (DMs closed / no button)      w = wrong person
   s = skip for now  q = save and quit
 
-Nothing here controls the browser or logs in. It stops at 15 sent per platform per day (on X this
-count is separate from the 20 portal athletes a day sent with outreach/portal_assist.py)
+Nothing here controls the browser or logs in. It stops at 15 sent per day on Instagram and 250 graduates
+per day on X (separate from the 250 portal athletes a day sent with outreach/portal_assist.py)
 (~/.coachreport_dm_counter.json) and at 2 sent per school per day (counted from dm_tracker.csv, so it
 holds across runs); athletes past the school limit wait for another day. It never messages an athlete
 twice (on either platform) and records everything in <out>/dm_tracker.csv. Anyone who already got the portal message on X
@@ -41,6 +41,7 @@ HERE = Path(__file__).resolve().parent
 TRACK_FIELDS = ["row_id", "name", "school", "platform", "handle", "status", "sent_at", "note"]
 POSITION_WORDS = {"QB": "QB", "RB": "RB", "WR": "WR", "TE": "TE", "OL": "O-line", "DL": "D-line",
                   "LB": "LB", "DB": "DB", "K/P": "kicker and punter"}
+DEFAULT_CAPS = {"instagram": 15, "x": 250}  # graduates per day; portal athletes on X have their own 250
 DONE_ANY = {"sent", "wrong_person"}  # never contact this athlete again, on either platform
 
 
@@ -204,8 +205,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default="output/full")
     ap.add_argument("--platform", choices=["instagram", "x"], default="instagram",
-                    help="instagram or x (X: 15 graduates a day, counted apart from the 20 portal athletes)")
-    ap.add_argument("--cap", type=int, default=15, help="DMs sent per platform per day")
+                    help="instagram or x (X: 250 graduates a day, counted apart from the 250 portal athletes)")
+    ap.add_argument("--cap", type=int, default=None,
+                    help="DMs sent per day (default: 15 on Instagram, 250 graduates on X)")
     ap.add_argument("--per-school", type=int, default=2, help="DMs sent per school per day (all platforms)")
     ap.add_argument("--waves", default="1", help="comma-separated waves from opendorse_targets.csv, e.g. 1,2")
     ap.add_argument("--confidence", choices=["high", "all"], default="all",
@@ -215,6 +217,8 @@ def main():
                     help="send from your phone: shows a QR code for the profile instead of opening the browser")
     ap.add_argument("--portal-tracker", default="output/portal/portal_tracker.csv")
     args = ap.parse_args()
+    if args.cap is None:
+        args.cap = DEFAULT_CAPS[args.platform]
     out = Path(args.out)
     tpath = out / "outreach_targets.csv"
     if not tpath.exists():

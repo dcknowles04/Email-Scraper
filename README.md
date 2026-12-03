@@ -91,7 +91,7 @@ python outreach/dm_assist.py --out output/full
    `pip install qrcode` once first. `outreach/portal_assist.py` takes `--phone` too.
 
 8. X DMs to transfer-portal athletes (our customers), from your portal scraper's daily Excel file. Newest
-   portal entries first, committed / withdrawn left out, 20 per day; edit the text in
+   portal entries first, committed / withdrawn left out, 250 per day; edit the text in
    `outreach/portal_message.txt`. Nobody gets both the graduate and the portal message.
 
 ```bash
@@ -102,8 +102,8 @@ python outreach/portal_assist.py --file ~/Downloads/portal_list.xlsx
    portal-news and fan accounts, reposts and other sports are left out and listed with the reason in
    `output/portal/portal_left_out.csv`). Each athlete's post is shown before the message so you can check it.
 
-   Graduates can also be messaged on X, 15 a day, counted apart from the 20 portal athletes (35 X DMs a day
-   in all); someone already messaged on Instagram is never messaged again on X:
+   Graduates can also be messaged on X, 250 a day, counted apart from the 250 portal athletes (500 X DMs a
+   day in all); someone already messaged on Instagram is never messaged again on X:
 
 ```bash
 python outreach/dm_assist.py --out output/full --platform x

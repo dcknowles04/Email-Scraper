@@ -24,7 +24,7 @@ You click Message, paste, send, and answer in Terminal:
   Enter = sent      c = can't message (DMs closed / no button)      w = wrong person
   s = skip for now  q = save and quit
 
-Nothing here controls the browser or logs in. It stops at 20 sent per day (X portal counter in
+Nothing here controls the browser or logs in. It stops at 250 sent per day (X portal counter in
 ~/.coachreport_dm_counter.json; graduates on X are counted apart), never messages anyone twice, skips anyone who already got the
 graduate message on Instagram, and records everything in <out>/portal_tracker.csv.
 """
@@ -317,7 +317,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--file", help="today's Excel (or CSV) file from the portal scraper")
     ap.add_argument("--out", default="output/portal")
-    ap.add_argument("--cap", type=int, default=20, help="portal X DMs sent per day (graduates on X are counted apart)")
+    ap.add_argument("--cap", type=int, default=250, help="portal X DMs sent per day (graduates on X are counted apart)")
     ap.add_argument("--graduate-tracker", default="output/full/dm_tracker.csv")
     ap.add_argument("--message", default=str(HERE / "portal_message.txt"))
     ap.add_argument("--phone", action="store_true",

@@ -40,7 +40,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from contactfinder.names import X_RE, X_RESERVED, clean_text, split_name  # noqa: E402
 from outreach.dm_assist import (COUNTER_PATH, STOP_AFTER_FAILS, X_RAMP, Counter, ask, fails_message,  # noqa: E402
-                                mark_failed, parse_gap, pause, person_key, show_target, x_ramp_cap)
+                                counter_key, mark_failed, parse_gap, pause, person_key, show_target,
+                                x_ramp_cap)
 
 HERE = Path(__file__).resolve().parent
 MASTER_FIELDS = ["key", "name", "school", "position", "x_handle", "post_url", "entered", "status",
@@ -320,7 +321,10 @@ def main():
     ap.add_argument("--out", default="output/portal")
     ap.add_argument("--cap", type=int, default=None, help="portal X DMs per day (default: ramp-up from 25 to 250; graduates on X are counted apart)")
     ap.add_argument("--graduate-tracker", default="output/full/dm_tracker.csv")
-    ap.add_argument("--message", default=str(HERE / "portal_message.txt"))
+    ap.add_argument("--account", choices=["business", "personal"], default="business",
+                    help="which of your X accounts you're sending from: picks the message and keeps separate daily counts")
+    ap.add_argument("--message", default=None,
+                    help="message file (default: portal_message.txt, or portal_message_personal.txt with --account personal)")
     ap.add_argument("--gap", default="30-60", help="seconds to wait between profiles, e.g. 30-60 (0 = no wait)")
     ap.add_argument("--mark-failed", type=int, default=0, metavar="N",
                     help="you pressed Enter on N messages today that didn't send: mark the last N as failed and stop")
@@ -374,11 +378,13 @@ def main():
         sys.exit("No portal athletes loaded yet. Run with --file <today's Excel file>.")
 
     tracker = read_csv(track_path)
+    args.message = args.message or str(HERE / ("portal_message_personal.txt" if args.account == "personal"
+                                                else "portal_message.txt"))
     template = Path(args.message).read_text(encoding="utf-8").strip()
     if args.cap is None:
-        args.cap, day = x_ramp_cap(250)
+        args.cap, day = x_ramp_cap(250, account=args.account)
         print(f"X ramp-up day {day}: up to {args.cap} portal athletes today (250 a day from day {len(X_RAMP)}).")
-    counter = Counter(COUNTER_PATH, "x", args.cap)
+    counter = Counter(COUNTER_PATH, counter_key("x", args.account), args.cap)
     if args.mark_failed:
         n = mark_failed(tracker, args.mark_failed)
         counter.bump(-n)
@@ -414,7 +420,7 @@ def main():
         tracker.append({"key": r["key"], "name": r["name"], "school": r["school"], "handle": r["x_handle"],
                         "status": status,
                         "sent_at": datetime.now(timezone.utc).isoformat(timespec="seconds") if status == "sent" else "",
-                        "note": ""})
+                        "note": "personal account" if args.account == "personal" else ""})
         if status == "sent":
             counter.bump()
         write_csv(track_path, TRACK_FIELDS, tracker)

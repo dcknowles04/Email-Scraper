@@ -116,6 +116,21 @@ def test_non_power4_first():
 
 
 def test_messages_have_no_link():
-    for name in ("message.txt", "portal_message.txt"):
+    for name in ("message.txt", "portal_message.txt", "message_personal.txt", "portal_message_personal.txt"):
         text = (Path(__file__).resolve().parents[1] / "outreach" / name).read_text()
         assert "http" not in text and "reply here and I'll send you the link" in text
+
+
+def test_personal_account_messages_and_counts(tmp_path):
+    import json
+    from outreach.dm_assist import counter_key, x_ramp_cap
+    here = Path(__file__).resolve().parents[1] / "outreach"
+    for name in ("message", "portal_message"):
+        business, personal = (here / f"{name}.txt").read_text(), (here / f"{name}_personal.txt").read_text()
+        assert "message me on my personals" in business and "personals" not in personal
+        assert personal.endswith("Dylan Knowles\nThe Coach Report\n")
+    assert counter_key("x", "personal") == "x_personal" and counter_key("x", "business") == "x"
+    path = tmp_path / "c.json"
+    path.write_text(json.dumps({"2026-12-03": {"x": 9}}))
+    assert x_ramp_cap(250, path, "2026-12-04", "business") == (15, 2)
+    assert x_ramp_cap(250, path, "2026-12-04", "personal") == (10, 1)

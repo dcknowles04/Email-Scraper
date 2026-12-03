@@ -88,11 +88,18 @@ def fails_message() -> str:
             "(retrying makes it last longer); those athletes come up again next time.")
 
 
-def x_ramp_cap(full: int = 250, path: Path = COUNTER_PATH, today: str | None = None) -> tuple[int, int]:
-    """(today's X cap, ramp day): the cap grows with each earlier day on which any X DM was sent."""
+def counter_key(helper: str, account: str) -> str:
+    """Daily-count key: each X account (business / personal) has its own counts and its own ramp-up."""
+    return helper if account == "business" else f"{helper}_personal"
+
+
+def x_ramp_cap(full: int = 250, path: Path = COUNTER_PATH, today: str | None = None,
+               account: str = "business") -> tuple[int, int]:
+    """(today's X cap, ramp day): the cap grows with each earlier day on which this account sent an X DM."""
     today = today or date.today().isoformat()
     data = json.loads(path.read_text()) if path.exists() else {}
-    days = sum(1 for d, v in data.items() if d < today and any(int(v.get(k, 0)) for k in X_KEYS))
+    keys = [counter_key(k, account) for k in X_KEYS]
+    days = sum(1 for d, v in data.items() if d < today and any(int(v.get(k, 0)) for k in keys))
     return min(full, X_RAMP[min(days, len(X_RAMP) - 1)]), days + 1
 DONE_ANY = {"sent", "wrong_person"}  # never contact this athlete again, on either platform
 
@@ -279,7 +286,10 @@ def main():
                     help="1 = D-II/D-III/NAIA, 2 = FCS, 3 = FBS (all by default; 'hold' is never included unless named)")
     ap.add_argument("--confidence", choices=["high", "all"], default="all",
                     help="high = only 5th/6th-year, graduate and redshirt seniors (the list already puts them first)")
-    ap.add_argument("--message", default=str(HERE / "message.txt"))
+    ap.add_argument("--account", choices=["business", "personal"], default="business",
+                    help="which of your accounts you're sending from: picks the message and keeps separate daily counts")
+    ap.add_argument("--message", default=None,
+                    help="message file (default: outreach/message.txt, or message_personal.txt with --account personal)")
     ap.add_argument("--gap", default=None, help="seconds to wait between profiles, e.g. 30-60 (default on X: 30-60)")
     ap.add_argument("--mark-failed", type=int, default=0, metavar="N",
                     help="you pressed Enter on N messages today that didn't send: mark the last N as failed and stop")
@@ -288,7 +298,7 @@ def main():
     ap.add_argument("--portal-tracker", default="output/portal/portal_tracker.csv")
     args = ap.parse_args()
     if args.cap is None and args.platform == "x":
-        args.cap, day = x_ramp_cap(DEFAULT_CAPS["x"])
+        args.cap, day = x_ramp_cap(DEFAULT_CAPS["x"], account=args.account)
         print(f"X ramp-up day {day}: up to {args.cap} graduates today (250 a day from day {len(X_RAMP)}).")
     elif args.cap is None:
         args.cap = DEFAULT_CAPS[args.platform]
@@ -303,10 +313,11 @@ def main():
     if track_path.exists():
         with open(track_path, newline="", encoding="utf-8") as fh:
             tracker = list(csv.DictReader(fh))
+    args.message = args.message or str(HERE / ("message_personal.txt" if args.account == "personal" else "message.txt"))
     template = Path(args.message).read_text(encoding="utf-8").strip()
     # Graduates on X have their own count, separate from the portal athletes' X count (portal_assist.py).
     counter = Counter(COUNTER_PATH,
-                      "x_graduates" if args.platform == "x" else args.platform, args.cap)
+                      counter_key("x_graduates" if args.platform == "x" else args.platform, args.account), args.cap)
     if args.mark_failed:
         n = mark_failed(tracker, args.mark_failed, lambda r: r.get("platform") == args.platform)
         counter.bump(-n)
@@ -350,7 +361,7 @@ def main():
         tracker.append({"row_id": t["row_id"], "name": t["name"], "school": t["school"], "platform": args.platform,
                         "handle": t[field], "status": status,
                         "sent_at": datetime.now(timezone.utc).isoformat(timespec="seconds") if status == "sent" else "",
-                        "note": ""})
+                        "note": "personal account" if args.account == "personal" else ""})
         if status == "sent":
             counter.bump()
             per_school[t["school"]] += 1

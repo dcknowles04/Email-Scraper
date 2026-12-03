@@ -109,6 +109,11 @@ python outreach/portal_assist.py --file ~/Downloads/portal_list.xlsx
    send: it doesn't count and the athlete comes back later; two failures in a row stop the session (the
    account is limited for now). If you pressed Enter on messages that didn't send, `--mark-failed N` puts
    the last N back. The messages carry no link: athletes who reply get it from you.
+
+   Sending from your personal X account instead of the business one: add `--account personal` to either X
+   helper. It uses `outreach/message_personal.txt` / `outreach/portal_message_personal.txt` (no "message me
+   on my personals" line) and keeps that account's daily counts and ramp-up separate. Nobody is messaged
+   twice, whichever account sent the first message.
    Someone already messaged on Instagram is never messaged again on X:
 
 ```bash

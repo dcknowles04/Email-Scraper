@@ -4,6 +4,7 @@
     python outreach/build_targets.py --out output/full
 
 Writes <out>/outreach_targets.csv in send order:
+  0. non-Power 4 schools (everything but the SEC, Big Ten, Big 12, ACC and Notre Dame) before Power 4,
   1. graduation confidence: high (5th / 6th year, graduate, redshirt senior: last year of eligibility)
      before medium (senior: could still return for a 5th year),
   2. program coverage: every school's first position group before anyone's second, schools taken in
@@ -24,7 +25,7 @@ import pandas as pd
 WAVES = {"D-II": "1", "D-III": "1", "NAIA": "1", "FCS": "2", "FBS": "3"}
 WAVE_ORDER = {"1": 0, "2": 1, "3": 2, "hold": 3}
 HIGH = {"5th year", "6th year", "graduate", "graduate student", "r-senior", "redshirt senior"}
-FIELDS = ["send_order", "wave", "graduation_confidence", "division", "conference", "school", "position_group",
+FIELDS = ["send_order", "wave", "graduation_confidence", "power4", "division", "conference", "school", "position_group",
           "position", "class_year", "name", "instagram", "x", "instagram_status", "x_status", "email",
           "opendorse_url", "opendorse_confidence", "best_contact_method", "hold_reason", "row_id"]
 
@@ -43,6 +44,13 @@ def usable(handle: str, status: str) -> bool:
 
 
 DIVISION_TURNS = ["FBS", "FCS", "D-II", "D-III", "NAIA"]
+POWER4_CONFERENCES = {"sec", "big ten", "big 12", "acc"}
+POWER4_SCHOOLS = {"notre dame"}  # independent, scheduled and resourced as Power 4
+
+
+def power4(division: str, conference: str, school: str) -> bool:
+    return division == "FBS" and (conference.strip().lower() in POWER4_CONFERENCES
+                                  or school.strip().lower() in POWER4_SCHOOLS)
 
 
 def coverage_order(rows: list[dict]) -> list[dict]:
@@ -96,10 +104,12 @@ def build(df: pd.DataFrame, sheet: str) -> list[dict]:
             "opendorse_url": s(r.get("opendorse_url")), "opendorse_confidence": s(r.get("opendorse_confidence")),
             "best_contact_method": s(r.get("best_contact_method")), "hold_reason": hold, "row_id": f"{sheet}:{i}",
         })
-    # Most certain graduates first, across every division; athletes on hold last.
+    # Non-Power 4 schools first, then Power 4; within each, most certain graduates first; hold last.
     groups = defaultdict(list)
     for r in rows:
-        groups[(r["wave"] == "hold", 0 if r["graduation_confidence"] == "high" else 1)].append(r)
+        r["power4"] = "yes" if power4(r["division"], r["conference"], r["school"]) else ""
+        groups[(r["wave"] == "hold", r["power4"] == "yes",
+                0 if r["graduation_confidence"] == "high" else 1)].append(r)
     ordered = []
     for key in sorted(groups):
         ordered += coverage_order(groups[key])
@@ -124,11 +134,20 @@ def main():
         w.writeheader()
         w.writerows(rows)
     print(f"wrote {path}: {len(rows)} athletes with a usable Instagram or X handle")
-    counts = defaultdict(int)
+    counts = defaultdict(lambda: [0, 0])  # group -> [Instagram, X]
     for r in rows:
-        counts[(r["wave"], r["graduation_confidence"] or "-")] += 1
-    for (wave, conf), n in sorted(counts.items(), key=lambda kv: (WAVE_ORDER[kv[0][0]], kv[0][1])):
-        print(f"  wave {wave:>4} | {conf:>6} confidence | {n:>5} athletes")
+        if r["wave"] == "hold":
+            key = "4 on hold (may still have eligibility)"
+        else:
+            key = f"{'3 Power 4' if r['power4'] else '1 non-Power 4'}, {r['graduation_confidence']} confidence"
+            key = key.replace("1 non-Power 4, medium", "2 non-Power 4, medium").replace("3 Power 4, medium",
+                                                                                      "4 Power 4, medium")
+        counts[key][0] += bool(r["instagram"])
+        counts[key][1] += bool(r["x"])
+    print("  send order                                 Instagram      X")
+    for key in sorted(counts):
+        ig, x = counts[key]
+        print(f"  {key[2:]:<42} {ig:>9} {x:>6}")
 
 
 if __name__ == "__main__":

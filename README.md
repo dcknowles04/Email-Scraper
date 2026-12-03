@@ -80,7 +80,8 @@ python outreach/build_targets.py --out output/full
 python outreach/dm_assist.py --out output/full
 ```
 
-   The list puts the most certain graduates (5th/6th year, graduate, redshirt senior) before seniors, and
+   The list puts non-Power 4 schools first (Power 4 = SEC, Big Ten, Big 12, ACC and Notre Dame, saved for
+   last), then the most certain graduates (5th/6th year, graduate, redshirt senior) before seniors, and
    spreads each day's batch across schools, taking them in turn from FBS, FCS, D-II, D-III and NAIA. Add
    `--confidence high` to message only the most certain graduates. Athletes whose school already had 2 DMs that day wait
    for the next day (`--per-school` changes the limit).

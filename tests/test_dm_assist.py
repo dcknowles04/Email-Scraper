@@ -96,3 +96,20 @@ def test_coverage_spreads_divisions():
     order = [(r["school"], r["division"]) for r in coverage_order(rows)]
     assert [d for _, d in order[:3]] == ["FBS", "FCS", "D-II"]
     assert len({s for s, _ in order[:5]}) == 5      # every school once before any school twice
+
+
+def test_non_power4_first():
+    import pandas as pd
+    from outreach.build_targets import build
+    base = {"position_group": "WR", "instagram_status": "not_checked", "flags": ""}
+    df = pd.DataFrame([
+        dict(base, name="A Bama", school="Alabama", division="FBS", conference="SEC",
+             class_year_normalized="5th Year", instagram_handle_used="abama"),
+        dict(base, name="B Irish", school="Notre Dame", division="FBS", conference="Independent",
+             class_year_normalized="5th Year", instagram_handle_used="birish"),
+        dict(base, name="C Senior", school="Toledo", division="FBS", conference="MAC",
+             class_year_normalized="Senior", instagram_handle_used="csenior"),
+        dict(base, name="D Fifth", school="Montana", division="FCS", conference="Big Sky",
+             class_year_normalized="5th Year", instagram_handle_used="dfifth"),
+    ])
+    assert [r["name"] for r in build(df, "S")] == ["D Fifth", "C Senior", "A Bama", "B Irish"]

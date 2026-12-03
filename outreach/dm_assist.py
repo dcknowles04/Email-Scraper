@@ -14,7 +14,7 @@ You click Message, paste, send, and answer in Terminal:
   s = skip for now  q = save and quit
 
 Nothing here controls the browser or logs in. It stops at 15 sent per platform per day
-(~/.coachreport_dm_counter.json) and at 3 sent per school per day (counted from dm_tracker.csv, so it
+(~/.coachreport_dm_counter.json) and at 2 sent per school per day (counted from dm_tracker.csv, so it
 holds across runs); athletes past the school limit wait for another day. It never messages an athlete
 twice (on either platform) and records everything in <out>/dm_tracker.csv. Anyone who already got the portal message on X
 (outreach/portal_assist.py) is left out. It only reads the pipeline's files; it never changes them.
@@ -173,7 +173,7 @@ def main():
     ap.add_argument("--platform", choices=["instagram"], default="instagram",
                     help="graduates are messaged on Instagram; X is for portal athletes (outreach/portal_assist.py)")
     ap.add_argument("--cap", type=int, default=15, help="DMs sent per platform per day")
-    ap.add_argument("--per-school", type=int, default=3, help="DMs sent per school per day (all platforms)")
+    ap.add_argument("--per-school", type=int, default=2, help="DMs sent per school per day (all platforms)")
     ap.add_argument("--waves", default="1", help="comma-separated waves from opendorse_targets.csv, e.g. 1,2")
     ap.add_argument("--confidence", choices=["high", "all"], default="all",
                     help="high = only 5th/6th-year, graduate and redshirt seniors (the list already puts them first)")

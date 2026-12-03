@@ -69,7 +69,7 @@ python pipeline.py export --out output/full
 python opendorse_targets.py --out output/full
 ```
 
-7. Instagram DMs to graduates, sent by hand with a helper (15 per day, at most 3 per school per day;
+7. Instagram DMs to graduates, sent by hand with a helper (15 per day, at most 2 per school per day;
    edit the text in `outreach/message.txt`). X is kept for transfer-portal athletes:
 
 ```bash
@@ -82,7 +82,7 @@ python outreach/dm_assist.py --out output/full
 
    The list puts seasons that are over first (D-II/D-III/NAIA, then FCS, then FBS), and within that the
    most certain graduates (5th/6th year, graduate, redshirt senior) before seniors. Add
-   `--confidence high` to message only the most certain graduates. Athletes whose school already had 3 DMs that day wait
+   `--confidence high` to message only the most certain graduates. Athletes whose school already had 2 DMs that day wait
    for the next day (`--per-school` changes the limit).
 
 8. X DMs to transfer-portal athletes (our customers), from your portal scraper's daily Excel file. Newest

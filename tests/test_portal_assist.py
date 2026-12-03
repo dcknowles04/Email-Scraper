@@ -47,7 +47,7 @@ def test_handle_column_detected_by_header():
 
 def test_portal_message():
     msg = render(TEMPLATE, {"name": "John Doe Jr.", "school": "Findlay"})
-    assert msg.startswith("Hey John! Saw you entered the portal.")
+    assert msg.startswith("Hey John! Saw your portal announcement.")
     assert msg.endswith("https://thecoachreport.net\n\nDylan Knowles\nThe Coach Report")
 
 
@@ -82,4 +82,4 @@ def test_greeting_from_display_names():
     assert greeting_name("JETT ELLIS 🏈") == "Jett"
     assert greeting_name("CT Harper") == "CT"
     assert greeting_name("𝙎𝙞𝙮𝙖𝙗𝙤𝙣𝙜𝙖.") == "Siyabonga"   # styled letters read as plain ones
-    assert render(TEMPLATE, {"name": "🏈🏈"}).startswith("Hey! Saw you")
+    assert render(TEMPLATE, {"name": "🏈🏈"}).startswith("Hey! Saw your portal announcement.")

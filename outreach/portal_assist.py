@@ -29,13 +29,12 @@ import argparse
 import csv
 import re
 import sys
-import webbrowser
 from datetime import date, datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from contactfinder.names import X_RE, X_RESERVED, clean_text, split_name  # noqa: E402
-from outreach.dm_assist import Counter, copy_to_clipboard, person_key  # noqa: E402
+from outreach.dm_assist import Counter, person_key, show_target  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 MASTER_FIELDS = ["key", "name", "school", "position", "x_handle", "post_url", "entered", "status",
@@ -232,6 +231,8 @@ def main():
     ap.add_argument("--cap", type=int, default=15, help="X DMs sent per day")
     ap.add_argument("--graduate-tracker", default="output/full/dm_tracker.csv")
     ap.add_argument("--message", default=str(HERE / "portal_message.txt"))
+    ap.add_argument("--phone", action="store_true",
+                    help="send from your phone: shows a QR code for the profile instead of opening the browser")
     ap.add_argument("--open", choices=["profile", "post"], default="profile",
                     help="what to open in the browser (the post shows their announcement; DM from the profile)")
     ap.add_argument("--load-only", action="store_true", help="add the file to the list and stop")
@@ -284,9 +285,7 @@ def main():
         if r.get("post_url"):
             print(f"portal post: {r['post_url']}")
         print("-" * 70 + "\n" + msg + "\n" + "-" * 70)
-        print("Message copied to clipboard. X opening in your browser."
-              if copy_to_clipboard(msg) else "Copy the message above. X opening in your browser.")
-        webbrowser.open(r["post_url"] if args.open == "post" and r.get("post_url") else profile)
+        show_target(r["post_url"] if args.open == "post" and r.get("post_url") else profile, msg, args.phone, "X")
         try:
             ans = input("Enter = sent | c = can't message | w = wrong person | s = skip | q = quit > ").strip().lower()
         except (EOFError, KeyboardInterrupt):

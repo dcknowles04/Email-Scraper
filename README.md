@@ -85,6 +85,11 @@ python outreach/dm_assist.py --out output/full
    `--confidence high` to message only the most certain graduates. Athletes whose school already had 2 DMs that day wait
    for the next day (`--per-school` changes the limit).
 
+   If Instagram won't let you message from the browser, add `--phone`: instead of opening the browser it
+   shows a QR code for the profile. Scan it with your iPhone camera to open the profile in the Instagram
+   app, then paste the message (copied on the Mac; Universal Clipboard carries it to the iPhone). Run
+   `pip install qrcode` once first. `outreach/portal_assist.py` takes `--phone` too.
+
 8. X DMs to transfer-portal athletes (our customers), from your portal scraper's daily Excel file. Newest
    portal entries first, committed / withdrawn left out, 15 per day; edit the text in
    `outreach/portal_message.txt`. Nobody gets both the graduate and the portal message.

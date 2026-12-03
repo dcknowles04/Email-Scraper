@@ -91,6 +91,37 @@ def copy_to_clipboard(text: str) -> bool:
     return False
 
 
+def print_qr(url: str) -> bool:
+    """Draw a QR code for url in Terminal (scan it with the phone camera). False if qrcode isn't installed."""
+    try:
+        import qrcode
+    except ImportError:
+        return False
+    qr = qrcode.QRCode(border=2)
+    qr.add_data(url)
+    qr.make(fit=True)
+    try:
+        qr.print_ascii(tty=sys.stdout.isatty())
+    except OSError:
+        qr.print_ascii()
+    return True
+
+
+def show_target(url: str, msg: str, phone: bool, what: str = "Profile") -> None:
+    """Copy the message, then open the profile here (browser) or hand it to the phone (QR code)."""
+    copied = copy_to_clipboard(msg)
+    if not phone:
+        print(f"Message copied to clipboard. {what} opening in your browser." if copied
+              else f"Copy the message above. {what} opening in your browser.")
+        webbrowser.open(url)
+        return
+    if not print_qr(url):
+        print("(For a QR code here, run once: pip install qrcode)")
+    print(f"Scan with your phone camera to open {url} in the app.")
+    print("Message copied: on your iPhone, tap the message box, then Paste (Universal Clipboard)." if copied
+          else "Copy the message above.")
+
+
 class Counter:
     def __init__(self, path: Path, platform: str, cap: int):
         self.path, self.platform, self.cap = path, platform, cap
@@ -178,6 +209,8 @@ def main():
     ap.add_argument("--confidence", choices=["high", "all"], default="all",
                     help="high = only 5th/6th-year, graduate and redshirt seniors (the list already puts them first)")
     ap.add_argument("--message", default=str(HERE / "message.txt"))
+    ap.add_argument("--phone", action="store_true",
+                    help="send from your phone: shows a QR code for the profile instead of opening the browser")
     ap.add_argument("--portal-tracker", default="output/portal/portal_tracker.csv")
     args = ap.parse_args()
     out = Path(args.out)
@@ -221,9 +254,7 @@ def main():
         print(f"{t['name']}  |  {t['school']} ({t['division']})  |  {t.get('position', '')}  |  "
               f"{t.get('class_year', '')} ({t.get('graduation_confidence', '')} confidence)  |  @{t[field]}")
         print("-" * 70 + "\n" + msg + "\n" + "-" * 70)
-        print("Message copied to clipboard. Profile opening in your browser."
-              if copy_to_clipboard(msg) else "Copy the message above. Profile opening in your browser.")
-        webbrowser.open(url)
+        show_target(url, msg, args.phone)
         try:
             ans = input("Enter = sent | c = can't message | w = wrong person | s = skip | q = quit > ").strip().lower()
         except (EOFError, KeyboardInterrupt):

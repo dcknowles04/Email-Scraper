@@ -11,8 +11,8 @@ most-certain graduates first) it:
   3. opens their profile in your normal browser.
 You click Message, paste, send, and answer in Terminal:
 
-  Enter = sent      c = can't message (DMs closed / no button)      w = wrong person
-  s = skip for now  q = save and quit
+  Enter = sent      f = failed to send (X refused it)      c = can't message (DMs closed / no button)
+  w = wrong person  s = skip for now  q = save and quit
 
 Nothing here controls the browser or logs in. It stops at 15 sent per day on Instagram and, on X, at a
 ramp-up from 25 graduates on the first day to 250 a day from the seventh (separate from the 250 portal athletes a day sent with outreach/portal_assist.py)
@@ -27,8 +27,10 @@ import argparse
 import csv
 import json
 import re
+import random
 import subprocess
 import sys
+import time
 import webbrowser
 from collections import Counter as Tally
 from datetime import date, datetime, timezone
@@ -42,10 +44,48 @@ TRACK_FIELDS = ["row_id", "name", "school", "platform", "handle", "status", "sen
 POSITION_WORDS = {"QB": "QB", "RB": "RB", "WR": "WR", "TE": "TE", "OL": "O-line", "DL": "D-line",
                   "LB": "LB", "DB": "DB", "K/P": "kicker and punter"}
 DEFAULT_CAPS = {"instagram": 15, "x": 250}  # graduates per day; portal athletes on X have their own 250
-# X ramp-up, per helper (graduates and portal each): day 1 = 25 ... day 7 onward = 250 (500 X DMs a day in all).
-X_RAMP = [25, 50, 75, 100, 150, 200, 250]
+# X ramp-up, per helper (graduates and portal each): day 1 = 10 ... day 12 onward = 250 (500 X DMs a day).
+X_RAMP = [10, 15, 20, 30, 40, 60, 80, 100, 130, 160, 200, 250]  # slower after early 'failed to send'
 X_KEYS = ("x", "x_graduates")
 COUNTER_PATH = Path.home() / ".coachreport_dm_counter.json"
+
+
+PROMPT = "Enter = sent | f = failed to send | c = can't message | w = wrong person | s = skip | q = quit > "
+ANSWERS = {"": "sent", "f": "failed", "c": "cant_message", "w": "wrong_person", "s": "skipped"}
+STOP_AFTER_FAILS = 2  # X refusing messages twice in a row = the account is limited for now
+
+
+def ask() -> str:
+    """Your answer for this athlete: a status from ANSWERS, or 'quit'."""
+    try:
+        ans = input(PROMPT).strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        return "quit"
+    return "quit" if ans == "q" else ANSWERS.get(ans, "skipped")
+
+
+def parse_gap(gap: str) -> tuple[float, float]:
+    lo, _, hi = gap.partition("-")
+    return float(lo), float(hi or lo)
+
+
+def pause(gap: tuple[float, float]) -> bool:
+    """Wait a random time in the gap range before the next profile; False if you pressed Ctrl-C."""
+    secs = int(random.uniform(*gap))
+    try:
+        for left in range(secs, 0, -1):
+            print(f"\rnext profile in {left:>3}s (Ctrl-C to stop) ", end="", flush=True)
+            time.sleep(1)
+        print("\r" + " " * 45 + "\r", end="")
+        return True
+    except KeyboardInterrupt:
+        print()
+        return False
+
+
+def fails_message() -> str:
+    return ("\nX failed to send twice in a row: your account is probably limited for now. Stop X for today "
+            "(retrying makes it last longer); those athletes come up again next time.")
 
 
 def x_ramp_cap(full: int = 250, path: Path = COUNTER_PATH, today: str | None = None) -> tuple[int, int]:
@@ -147,9 +187,23 @@ class Counter:
     def used(self) -> int:
         return int(self.data.get(self.today, {}).get(self.platform, 0))
 
-    def bump(self) -> None:
-        self.data.setdefault(self.today, {})[self.platform] = self.used + 1
+    def bump(self, n: int = 1) -> None:
+        self.data.setdefault(self.today, {})[self.platform] = max(0, self.used + n)
         self.path.write_text(json.dumps(self.data, indent=1))
+
+
+def mark_failed(tracker: list[dict], n: int, match=lambda r: True) -> int:
+    """Turn the last n of today's 'sent' rows into 'failed' (they come up again). Returns how many."""
+    today = date.today()
+    changed = 0
+    for r in reversed(tracker):
+        if changed >= n:
+            break
+        if r.get("status") == "sent" and match(r) and r.get("sent_at"):
+            if datetime.fromisoformat(r["sent_at"]).astimezone().date() == today:
+                r["status"], r["note"] = "failed", "marked failed afterwards"
+                changed += 1
+    return changed
 
 
 def load_statuses(out: Path) -> dict:
@@ -168,7 +222,7 @@ def pick_targets(targets: list[dict], tracker: list[dict], statuses: dict, platf
                  confidence: str = "all", portal_keys: set = frozenset()) -> list[dict]:
     field = "instagram" if platform == "instagram" else "x"
     done_any = {t["row_id"] for t in tracker if t["status"] in DONE_ANY}
-    done_here = {t["row_id"] for t in tracker if t["platform"] == platform and t["status"] != "skipped"}
+    done_here = {t["row_id"] for t in tracker if t["platform"] == platform and t["status"] not in ("skipped", "failed")}
     out = []
     for t in targets:
         if t.get("wave") not in waves or not t.get(field):
@@ -226,6 +280,9 @@ def main():
     ap.add_argument("--confidence", choices=["high", "all"], default="all",
                     help="high = only 5th/6th-year, graduate and redshirt seniors (the list already puts them first)")
     ap.add_argument("--message", default=str(HERE / "message.txt"))
+    ap.add_argument("--gap", default=None, help="seconds to wait between profiles, e.g. 30-60 (default on X: 30-60)")
+    ap.add_argument("--mark-failed", type=int, default=0, metavar="N",
+                    help="you pressed Enter on N messages today that didn't send: mark the last N as failed and stop")
     ap.add_argument("--phone", action="store_true",
                     help="send from your phone: shows a QR code for the profile instead of opening the browser")
     ap.add_argument("--portal-tracker", default="output/portal/portal_tracker.csv")
@@ -250,6 +307,13 @@ def main():
     # Graduates on X have their own count, separate from the portal athletes' X count (portal_assist.py).
     counter = Counter(COUNTER_PATH,
                       "x_graduates" if args.platform == "x" else args.platform, args.cap)
+    if args.mark_failed:
+        n = mark_failed(tracker, args.mark_failed, lambda r: r.get("platform") == args.platform)
+        counter.bump(-n)
+        save_tracker(track_path, tracker)
+        print(f"Marked {n} of today's {args.platform} sends as failed; they'll come up again. "
+              f"Today: {counter.used}/{counter.cap} sent.")
+        return
     if counter.used >= counter.cap:
         print(f"Already sent {counter.used}/{counter.cap} {args.platform} DMs today. Run again tomorrow.")
         return
@@ -264,7 +328,8 @@ def main():
           f"{counter.used}/{counter.cap} sent today.")
     field = "instagram" if args.platform == "instagram" else "x"
     per_school = sent_today_by_school(tracker)
-    deferred = 0
+    deferred = fails = 0
+    gap = parse_gap(args.gap or ("30-60" if args.platform == "x" else "0"))
     for t in queue:
         if counter.used >= counter.cap:
             print(f"\nDaily limit reached ({counter.cap}). Run again tomorrow.")
@@ -279,13 +344,9 @@ def main():
               f"{t.get('class_year', '')} ({t.get('graduation_confidence', '')} confidence)  |  @{t[field]}")
         print("-" * 70 + "\n" + msg + "\n" + "-" * 70)
         show_target(url, msg, args.phone)
-        try:
-            ans = input("Enter = sent | c = can't message | w = wrong person | s = skip | q = quit > ").strip().lower()
-        except (EOFError, KeyboardInterrupt):
-            ans = "q"
-        if ans == "q":
+        status = ask()
+        if status == "quit":
             break
-        status = {"": "sent", "c": "cant_message", "w": "wrong_person", "s": "skipped"}.get(ans, "skipped")
         tracker.append({"row_id": t["row_id"], "name": t["name"], "school": t["school"], "platform": args.platform,
                         "handle": t[field], "status": status,
                         "sent_at": datetime.now(timezone.utc).isoformat(timespec="seconds") if status == "sent" else "",
@@ -294,6 +355,12 @@ def main():
             counter.bump()
             per_school[t["school"]] += 1
         save_tracker(track_path, tracker)
+        fails = fails + 1 if status == "failed" else 0
+        if fails >= STOP_AFTER_FAILS and args.platform == "x":
+            print(fails_message())
+            break
+        if status == "sent" and gap[1] > 0 and not pause(gap):
+            break
     save_tracker(track_path, tracker)
     if deferred:
         print(f"\n{deferred} athletes passed over today because their school already had "

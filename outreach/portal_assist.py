@@ -21,8 +21,8 @@ Then, for each athlete (newest date entered first; committed / withdrawn athlete
   3. opens their X profile in your normal browser.
 You click Message, paste, send, and answer in Terminal:
 
-  Enter = sent      c = can't message (DMs closed / no button)      w = wrong person
-  s = skip for now  q = save and quit
+  Enter = sent      f = failed to send (X refused it)      c = can't message (DMs closed / no button)
+  w = wrong person  s = skip for now  q = save and quit
 
 Nothing here controls the browser or logs in. It stops at a ramp-up from 25 sent on the first day to 250 a day from the seventh (X portal counter in
 ~/.coachreport_dm_counter.json; graduates on X are counted apart), never messages anyone twice, skips anyone who already got the
@@ -39,7 +39,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from contactfinder.names import X_RE, X_RESERVED, clean_text, split_name  # noqa: E402
-from outreach.dm_assist import COUNTER_PATH, X_RAMP, Counter, person_key, show_target, x_ramp_cap  # noqa: E402
+from outreach.dm_assist import (COUNTER_PATH, STOP_AFTER_FAILS, X_RAMP, Counter, ask, fails_message,  # noqa: E402
+                                mark_failed, parse_gap, pause, person_key, show_target, x_ramp_cap)
 
 HERE = Path(__file__).resolve().parent
 MASTER_FIELDS = ["key", "name", "school", "position", "x_handle", "post_url", "entered", "status",
@@ -258,7 +259,7 @@ def newest_first(rows: list[dict]) -> list[dict]:
 
 
 def pick(master: list[dict], tracker: list[dict], graduate_keys: set) -> list[dict]:
-    done = {t["key"] for t in tracker if t["status"] in DONE or t["status"] == "cant_message"}
+    done = {t["key"] for t in tracker if t["status"] in DONE or t["status"] == "cant_message"}  # 'failed' comes back
     out = []
     for r in newest_first(master):
         if not r.get("x_handle") or r["key"] in done:
@@ -320,6 +321,9 @@ def main():
     ap.add_argument("--cap", type=int, default=None, help="portal X DMs per day (default: ramp-up from 25 to 250; graduates on X are counted apart)")
     ap.add_argument("--graduate-tracker", default="output/full/dm_tracker.csv")
     ap.add_argument("--message", default=str(HERE / "portal_message.txt"))
+    ap.add_argument("--gap", default="30-60", help="seconds to wait between profiles, e.g. 30-60 (0 = no wait)")
+    ap.add_argument("--mark-failed", type=int, default=0, metavar="N",
+                    help="you pressed Enter on N messages today that didn't send: mark the last N as failed and stop")
     ap.add_argument("--phone", action="store_true",
                     help="send from your phone: shows a QR code for the profile instead of opening the browser")
     ap.add_argument("--open", choices=["profile", "post"], default="profile",
@@ -375,11 +379,18 @@ def main():
         args.cap, day = x_ramp_cap(250)
         print(f"X ramp-up day {day}: up to {args.cap} portal athletes today (250 a day from day {len(X_RAMP)}).")
     counter = Counter(COUNTER_PATH, "x", args.cap)
+    if args.mark_failed:
+        n = mark_failed(tracker, args.mark_failed)
+        counter.bump(-n)
+        write_csv(track_path, TRACK_FIELDS, tracker)
+        print(f"Marked {n} of today's portal sends as failed; they'll come up again. Today: {counter.used}/{counter.cap} sent.")
+        return
     if counter.used >= counter.cap:
         print(f"Already sent {counter.used}/{counter.cap} portal X DMs today. Run again tomorrow.")
         return
     queue = pick(master, tracker, graduate_keys(Path(args.graduate_tracker)))
     print(f"{len(queue)} portal athletes to message on X, newest first; {counter.used}/{counter.cap} sent today.")
+    fails, gap = 0, parse_gap(args.gap)
     for r in queue:
         if counter.used >= counter.cap:
             print(f"\nDaily limit reached ({counter.cap}). Run again tomorrow.")
@@ -397,13 +408,9 @@ def main():
             print(f"post link: {r['post_url']}")
         print("-" * 70 + "\n" + msg + "\n" + "-" * 70)
         show_target(r["post_url"] if args.open == "post" and r.get("post_url") else profile, msg, args.phone, "X")
-        try:
-            ans = input("Enter = sent | c = can't message | w = wrong person | s = skip | q = quit > ").strip().lower()
-        except (EOFError, KeyboardInterrupt):
-            ans = "q"
-        if ans == "q":
+        status = ask()
+        if status == "quit":
             break
-        status = {"": "sent", "c": "cant_message", "w": "wrong_person", "s": "skipped"}.get(ans, "skipped")
         tracker.append({"key": r["key"], "name": r["name"], "school": r["school"], "handle": r["x_handle"],
                         "status": status,
                         "sent_at": datetime.now(timezone.utc).isoformat(timespec="seconds") if status == "sent" else "",
@@ -411,6 +418,12 @@ def main():
         if status == "sent":
             counter.bump()
         write_csv(track_path, TRACK_FIELDS, tracker)
+        fails = fails + 1 if status == "failed" else 0
+        if fails >= STOP_AFTER_FAILS:
+            print(fails_message())
+            break
+        if status == "sent" and gap[1] > 0 and not pause(gap):
+            break
     write_csv(track_path, TRACK_FIELDS, tracker)
     print(f"\nToday on X (portal): {counter.used}/{counter.cap} sent | all-time portal DMs sent: "
           f"{sum(1 for t in tracker if t['status'] == 'sent')} | tracker: {track_path}")

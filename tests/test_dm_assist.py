@@ -81,9 +81,9 @@ def test_x_ramp_up(tmp_path):
     import json
     from outreach.dm_assist import x_ramp_cap
     path = tmp_path / "c.json"
-    assert x_ramp_cap(250, path, "2026-12-04") == (25, 1)
+    assert x_ramp_cap(250, path, "2026-12-04") == (10, 1)
     path.write_text(json.dumps({"2026-12-03": {"x": 3}, "2026-12-04": {"instagram": 9, "x_graduates": 0}}))
-    assert x_ramp_cap(250, path, "2026-12-04") == (50, 2)   # today's sends don't move the ramp
+    assert x_ramp_cap(250, path, "2026-12-04") == (15, 2)   # today's sends don't move the ramp
     path.write_text(json.dumps({f"2026-11-{d:02d}": {"x_graduates": 1} for d in range(1, 20)}))
     assert x_ramp_cap(250, path, "2026-12-04") == (250, 20)
 
@@ -113,3 +113,9 @@ def test_non_power4_first():
              class_year_normalized="5th Year", instagram_handle_used="dfifth"),
     ])
     assert [r["name"] for r in build(df, "S")] == ["D Fifth", "C Senior", "A Bama", "B Irish"]
+
+
+def test_messages_have_no_link():
+    for name in ("message.txt", "portal_message.txt"):
+        text = (Path(__file__).resolve().parents[1] / "outreach" / name).read_text()
+        assert "http" not in text and "reply here and I'll send you the link" in text

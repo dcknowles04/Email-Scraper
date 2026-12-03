@@ -104,7 +104,11 @@ python outreach/portal_assist.py --file ~/Downloads/portal_list.xlsx
    `output/portal/portal_left_out.csv`). Each athlete's post is shown before the message so you can check it.
 
    Graduates can also be messaged on X, counted apart from the portal athletes. Both X helpers ramp up
-   together: 25 each on the first day, then 50, 75, 100, 150, 200 and 250 each from day 7 (500 X DMs a day).
+   together: 10 each on the first day, then 15, 20, 30, 40, 60, 80, 100, 130, 160, 200 and 250 each from
+   day 12 (500 X DMs a day), with a 30–60 second pause between profiles (`--gap`). Press `f` when X fails to
+   send: it doesn't count and the athlete comes back later; two failures in a row stop the session (the
+   account is limited for now). If you pressed Enter on messages that didn't send, `--mark-failed N` puts
+   the last N back. The messages carry no link: athletes who reply get it from you.
    Someone already messaged on Instagram is never messaged again on X:
 
 ```bash

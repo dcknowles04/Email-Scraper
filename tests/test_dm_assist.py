@@ -15,7 +15,7 @@ def test_message_is_filled_in():
     assert msg.startswith("Hey Delon! Congrats on finishing your career at the University of Findlay.")
     assert "brand-new platform" in msg
     assert "about the team, coaches, and culture at the University of Findlay. No commitment" in msg
-    assert msg.endswith("https://thecoachreport.net\n\nDylan Knowles\nThe Coach Report")
+    assert msg.endswith("https://thecoachreport.net\n\nDylan Knowles\nThe Coach Report\nPersonal X: @DylanKnowles11")
     other = render(TEMPLATE, t("S:2", name="Sam Campbell, Jr.", school="Carroll (WI)", pos="Other"))
     assert "Hey Sam! Congrats on finishing your career at Carroll." in other and "(" not in other
 

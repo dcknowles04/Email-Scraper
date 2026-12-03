@@ -48,7 +48,7 @@ def test_handle_column_detected_by_header():
 def test_portal_message():
     msg = render(TEMPLATE, {"name": "John Doe Jr.", "school": "Findlay"})
     assert msg.startswith("Hey John! Saw your portal announcement.")
-    assert msg.endswith("https://thecoachreport.net\n\nDylan Knowles\nThe Coach Report")
+    assert msg.endswith("https://thecoachreport.net\n\nDylan Knowles\nThe Coach Report\nPersonal X: @DylanKnowles11")
 
 
 def test_graduate_list_skips_portal_messaged_athletes():

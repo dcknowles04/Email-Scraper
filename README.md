@@ -98,6 +98,10 @@ python outreach/dm_assist.py --out output/full
 python outreach/portal_assist.py --file ~/Downloads/portal_list.xlsx
 ```
 
+   When the file is a feed of X posts, only athletes announcing their own portal entry are kept (reporters,
+   portal-news and fan accounts, reposts and other sports are left out and listed with the reason in
+   `output/portal/portal_left_out.csv`). Each athlete's post is shown before the message so you can check it.
+
    Without `--file` it carries on with the athletes already loaded (`output/portal/portal_athletes.csv`;
    sends are recorded in `output/portal/portal_tracker.csv`).
 

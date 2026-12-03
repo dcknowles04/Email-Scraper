@@ -27,7 +27,7 @@ def test_reads_a_portal_file(tmp_path):
     })
     f = tmp_path / "portal.xlsx"
     df.to_excel(f, index=False)
-    rows, cols = read_portal_file(f)
+    rows, cols, _ = read_portal_file(f)
     assert cols["post"] == "Post Link" and cols["school"] == "Previous School" and cols["entered"] == "Date Entered"
     assert [r["x_handle"] for r in rows] == ["JDoe", "al_smith", "", "cy"]
     master, added = merge([], rows, "2026-12-02")
@@ -56,3 +56,30 @@ def test_graduate_list_skips_portal_messaged_athletes():
                {"row_id": "S:2", "name": "Bo Lee", "school": "Texas", "wave": "1", "instagram": "bo"}]
     got = pick_targets(targets, [], {}, "instagram", {"1"}, portal_keys={person_key("Al Smith", "Texas")})
     assert [t["row_id"] for t in got] == ["S:2"]
+
+
+def test_feed_keeps_only_athletes_announcing_their_own_entry():
+    from outreach.portal_assist import left_out_reason
+    own = ["I will be entering the transfer portal with 2 years of eligibility remaining. Thank you Furman!",
+           "Officially entering the transfer portal with 2 years of eligibility remaining. 6’3” | 245 lbs | EDGE",
+           "🚨 I plan on entering the transfer portal🚨 45 tckles 8 tfls 1 ff 5 qbh",
+           "Plan on Entering My Name into the Portal on Jan 4th. 6’2 230 QB/ATH"]
+    for text in own:
+        assert left_out_reason(text, "Jett Ellis", 1) == "", text
+    assert left_out_reason(own[0], "Jett Ellis", 9).startswith("account posts")
+    assert left_out_reason(own[0], "247Sports Transfer Portal", 1).startswith("news")
+    assert left_out_reason("Purdue DB Dee Newsome plans to enter the transfer portal per @PeteNakos", "Lukas G", 1)
+    assert left_out_reason("If I was a Gt fan I would enter the transfer portal!", "Steven Taylor", 1)
+    assert left_out_reason("Entering the Transfer Portal sounds like something you’d do in Yu-gi-oh.", "Bryce", 1)
+    assert left_out_reason("I’ve entered the NCAA transfer portal. Thank you HCU | OF/C 5’11”, 187 lbs | OF velo: 90mph",
+                           "Anthony Russell", 1) == "other sport"
+    assert left_out_reason("RT @x: I will be entering the transfer portal", "A B", 1) == "repost"
+
+
+def test_greeting_from_display_names():
+    from outreach.portal_assist import greeting_name
+    assert greeting_name("tyus jackson") == "Tyus"
+    assert greeting_name("JETT ELLIS 🏈") == "Jett"
+    assert greeting_name("CT Harper") == "CT"
+    assert greeting_name("𝙎𝙞𝙮𝙖𝙗𝙤𝙣𝙜𝙖.") == "Siyabonga"   # styled letters read as plain ones
+    assert render(TEMPLATE, {"name": "🏈🏈"}).startswith("Hey! Saw you")

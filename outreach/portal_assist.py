@@ -6,9 +6,14 @@
 
 Each day's Excel file from your portal scraper is added to <out>/portal_athletes.csv (one row per
 athlete, kept across days; an athlete seen again is updated, not duplicated). Columns are recognised
-by their headers (name, school, position, X handle or profile link, portal post link, date entered,
-status); the X handle is taken from the post link when there's no handle column. The script prints
-which column it used for what, so check that the first time.
+by their headers (name, school, position, X handle or profile link, portal post link, date entered /
+posted, status, post text); the X handle is taken from the post link when there's no handle column.
+The script prints which column it used for what, so check that the first time.
+
+When the file is a feed of X posts (it has the post text), only athletes announcing their OWN portal
+entry are kept: reporters, portal-news and fan accounts, reposts and other sports are left out (the
+handle on those posts isn't the athlete's), and listed with the reason in <out>/portal_left_out.csv.
+The athlete's post is shown before each message so you can check it.
 
 Then, for each athlete (newest date entered first; committed / withdrawn athletes left out), it:
   1. shows who they are and their portal post link,
@@ -38,7 +43,8 @@ from outreach.dm_assist import Counter, person_key, show_target  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 MASTER_FIELDS = ["key", "name", "school", "position", "x_handle", "post_url", "entered", "status",
-                 "first_seen", "last_seen", "source_file", "file_row"]
+                 "first_seen", "last_seen", "source_file", "file_row", "post_text"]
+LEFT_OUT_FIELDS = ["reason", "name", "handle", "posted", "post_url", "post_text", "source_file", "file_row"]
 TRACK_FIELDS = ["key", "name", "school", "handle", "status", "sent_at", "note"]
 DONE = {"sent", "wrong_person"}
 SKIP_STATUS = re.compile(r"commit|withdr|signed|enrolled|returning|pulled", re.I)
@@ -53,6 +59,56 @@ STATUS_COLS = ["status", "portalstatus", "commitstatus", "commitmentstatus"]
 HANDLE_HINTS = ["xhandle", "twitterhandle", "handle", "x", "twitter", "xurl", "twitterurl", "xprofile",
                 "twitterprofile", "xusername", "twitterusername", "username", "profile"]
 POST_HINTS = ["post", "postlink", "posturl", "tweet", "tweetlink", "tweeturl", "link", "url", "xpost"]
+TEXT_HINTS = ["post", "text", "tweet", "content", "posttext", "tweettext", "body", "message"]
+
+# --- Is this post an athlete announcing their own portal entry? (a feed of posts also holds reporters,
+# portal-news accounts, fans and other sports; only the athlete's own post means the handle is theirs)
+QUOTED = re.compile(r"[“\"][^”\"]*[”\"]")
+FIRST_PERSON = r"(?:\bI\b|\bI[’']m\b|\bI[’']ll\b|\bI[’']ve\b|\bI[’']d\b|\bmy\b|\bme\b)"
+NOT_ME = (r"\b(?:they|he|she|his|her|athletes?|players?|guys|kids|who|those|someone|anyone|people|every|we|our|"
+          r"team|favou?rite|fans?|if)\b")
+OWN_ENTRY = re.compile(FIRST_PERSON + r"(?:(?!" + NOT_ME + r")[^.!?\n]){0,60}?"
+                       r"\b(?:enter\w*)\b|\bI(?:[’']m| am) (?:officially )?in the (?:ncaa )?(?:transfer )?portal\b"
+                       r"|\benter\w*\s+my name\b|\bmy name in(?:to)? the (?:ncaa )?(?:transfer )?portal\b", re.I)
+# No subject, at the start of a sentence ("Officially entering the transfer portal ..."): only counts
+# with the details athletes put in their own post (eligibility, measurables, film, stats).
+BARE_ENTRY = re.compile(r"(?:^|[.!?\n]|[^\w\s,'’])\s*(?:officially\s+|will\s+be\s+|plan(?:ning)?\s+(?:on|to)\s+)?"
+                        r"enter(?:ing|ed)\s+(?:the\s+)?(?:ncaa\s+)?(?:d[1-3i]+\s+)?transfer\s+portal", re.I)
+OWN_DETAILS = re.compile(r"eligib|\bjan(?:uary|\.)?\b|\bgpa\b|hudl|film|\d\s?['’]\s?\d|\blbs?\b|tackles|tckles|"
+                         r"\btfls?\b|yards|thankful|grateful|graduate transfer", re.I)
+PORTAL_WORD = re.compile(r"portal|transfer", re.I)
+IF_CLAUSE = re.compile(r"\bif\b[^.!?]{0,60}\benter", re.I)
+# An announcement reads like one: eligibility, thanks, January, measurables, film, coaches...
+ANNOUNCEMENT = re.compile(r"eligib|\bjan(?:uary|\.)?\b|thank|grateful|blessed|hudl|film|\bgpa\b|ncaa|recruit|"
+                          r"football|coach|teammate|opportunit|graduate|grad transfer|agtg|\bgod\b|\d\s?['’]\s?\d|"
+                          r"\blbs?\b|\byears?\b|\btfls?\b|tackles|tckles|\bstats\b", re.I)
+REPORTED = re.compile(r"\b(?:his agents?|her agents?|tells? @|per (?:a )?sources?|per his|per her|sources? say|"
+                      r"plans to enter|intends to enter|is entering|has entered|BREAKING|NEW:|REPORT:)", re.I)
+MEDIA_NAME = re.compile(r"portal|sports|news|nation|247|on3|rivals|espn|report|recruit|cfb|edits|graphics|insider|"
+                        r"network|podcast|daily|\bhq\b|\bnil\b", re.I)
+OTHER_SPORT = re.compile(r"volleyball|basketball|baseball|softball|soccer|tennis|lacrosse|wrestling|hockey|swim|"
+                         r"golf|\bRHP\b|\bLHP\b|pitcher|catcher|\bvelo\b|\binfield|\b[123]B\b|\bUTL\b|\bAVG\b|\bOBP\b|\bMPH\b|\bPPG\b|\bRPG\b|\bAPG\b|libero|\bdigs\b", re.I)
+FOOTBALL_WORDS = re.compile(r"football|ftbl|tackles?|sacks?|touchdowns?|yards|linebacker|lineman|quarterback|"
+                            r"receiver|cornerback|safety|kicker|punter|snapper|pancakes", re.I)
+FOOTBALL_POS = re.compile(r"\b(?:TDs?|INTs?|QB|WR|RB|TE|I?OL|DL|LB|DB|CB|OT|OG|EDGE|ATH|FB)\b")  # capitals: 'lb' is a weight
+
+
+def left_out_reason(text: str, name: str, posts_by_handle: int) -> str:
+    """'' when the post is an athlete announcing their own portal entry, else why it was left out."""
+    if text.startswith("RT @"):
+        return "repost"
+    if posts_by_handle > 3:
+        return "account posts about many players (news / fan account)"
+    body = QUOTED.sub(" ", text)
+    if MEDIA_NAME.search(name) or REPORTED.search(body):
+        return "news or report about a player, not the player's own post"
+    own = (OWN_ENTRY.search(body) and ANNOUNCEMENT.search(body)) or \
+        (BARE_ENTRY.search(body) and OWN_DETAILS.search(body))
+    if IF_CLAUSE.search(body) or not (PORTAL_WORD.search(body) and own):
+        return "not an athlete announcing their own portal entry"
+    if OTHER_SPORT.search(text) and not (FOOTBALL_WORDS.search(text) or FOOTBALL_POS.search(text)):
+        return "other sport"
+    return ""
 X_HOST = re.compile(r"(?:^|//|\.)(?:x|twitter)\.com/", re.I)
 STATUS_URL = re.compile(r"(?:x|twitter)\.com/([A-Za-z0-9_]{1,15})/status/\d+", re.I)
 
@@ -96,11 +152,11 @@ def detect_columns(df) -> dict:
         headers.setdefault(hnorm(c), c)
     cols = {"name": _pick(headers, NAME_COLS), "first": None, "last": None,
             "school": _pick(headers, SCHOOL_COLS), "position": _pick(headers, POSITION_COLS),
-            "status": _pick(headers, STATUS_COLS), "handle": None, "post": None, "entered": None}
+            "status": _pick(headers, STATUS_COLS), "handle": None, "post": None, "entered": None, "text": None}
     if not cols["name"]:
         cols["first"], cols["last"] = _pick(headers, FIRST_COLS), _pick(headers, LAST_COLS)
     # Date entered: a header mentioning entered / portal date, else any date-like header.
-    dates = [c for c in df.columns if re.search(r"enter|portal.?date|date", str(c), re.I)]
+    dates = [c for c in df.columns if re.search(r"enter|portal.?date|date|posted|created|time", str(c), re.I)]
     dates.sort(key=lambda c: (not re.search(r"enter", str(c), re.I), not re.search(r"portal", str(c), re.I)))
     cols["entered"] = dates[0] if dates else None
     # Handle and post columns: decided by what the cells hold, headers break ties.
@@ -120,10 +176,17 @@ def detect_columns(df) -> dict:
             if handle_share > best_handle[0]:
                 best_handle = (handle_share, c)
     cols["post"], cols["handle"] = best_post[1], best_handle[1]
+    # Post text (a feed of X posts): long free text, not the link column.
+    for c in df.columns:
+        if hnorm(c) in TEXT_HINTS and c != cols["post"]:
+            vals = [s(v) for v in df[c].tolist() if s(v)]
+            if vals and sum(len(v) for v in vals) / len(vals) > 40:
+                cols["text"] = c
+                break
     return cols
 
 
-def read_portal_file(path: Path) -> tuple[list[dict], dict]:
+def read_portal_file(path: Path) -> tuple[list[dict], dict, list[dict]]:
     import pandas as pd
     df = pd.read_excel(path, sheet_name=0, dtype=str) if path.suffix.lower() in (".xlsx", ".xls", ".xlsm") \
         else pd.read_csv(path, dtype=str)
@@ -134,7 +197,12 @@ def read_portal_file(path: Path) -> tuple[list[dict], dict]:
         raise SystemExit(f"Couldn't find an X handle or X post link column in {path.name}. "
                          f"Columns are: {list(df.columns)}")
     entered = pd.to_datetime(df[cols["entered"]], errors="coerce") if cols["entered"] else None
-    rows = []
+    handle_counts = {}
+    if cols["handle"]:
+        for v in df[cols["handle"]].tolist():
+            h = x_handle(v).lower()
+            handle_counts[h] = handle_counts.get(h, 0) + 1
+    rows, left_out = [], []
     for i in df.index:
         name = s(df.at[i, cols["name"]]) if cols["name"] else \
             f"{s(df.at[i, cols['first']])} {s(df.at[i, cols['last']])}".strip()
@@ -145,14 +213,23 @@ def read_portal_file(path: Path) -> tuple[list[dict], dict]:
             continue
         school = s(df.at[i, cols["school"]]) if cols["school"] else ""
         when = entered[i] if entered is not None else None
+        when = "" if when is None or pd.isna(when) else \
+            when.strftime("%Y-%m-%d %H:%M") if (when.hour or when.minute) else when.date().isoformat()
+        text = s(df.at[i, cols["text"]]) if cols["text"] else ""
+        if cols["text"]:
+            why = left_out_reason(text, name, handle_counts.get(handle.lower(), 1))
+            if why:
+                left_out.append({"reason": why, "name": name, "handle": handle, "posted": when, "post_url": post,
+                                 "post_text": text, "source_file": path.name, "file_row": str(i + 2)})
+                continue
         rows.append({"name": name, "school": school,
                      "position": s(df.at[i, cols["position"]]) if cols["position"] else "",
                      "x_handle": handle, "post_url": post if STATUS_URL.search(post) else "",
-                     "entered": when.date().isoformat() if when is not None and not pd.isna(when) else "",
+                     "entered": when, "post_text": text,
                      "status": s(df.at[i, cols["status"]]) if cols["status"] else "",
                      "source_file": path.name, "file_row": str(i + 2),
                      "key": handle.lower() if handle else person_key(name, school)})
-    return rows, cols
+    return rows, cols, left_out
 
 
 def merge(master: list[dict], new: list[dict], today: str) -> tuple[list[dict], int]:
@@ -161,8 +238,8 @@ def merge(master: list[dict], new: list[dict], today: str) -> tuple[list[dict], 
     for r in new:
         old = by_key.get(r["key"])
         if old:
-            for k in ("name", "school", "position", "x_handle", "post_url", "entered", "status"):
-                if r[k]:
+            for k in ("name", "school", "position", "x_handle", "post_url", "entered", "status", "post_text"):
+                if r.get(k):
                     old[k] = r[k]
             old["last_seen"] = today
         else:
@@ -194,13 +271,25 @@ def pick(master: list[dict], tracker: list[dict], graduate_keys: set) -> list[di
     return out
 
 
+def greeting_name(name: str) -> str:
+    """First name for 'Hey {first}!' from an X display name ('tyus jackson 🏈' -> 'Tyus'); '' if unclear."""
+    cleaned = re.sub(r"[^\w'’.\- ]|[\d_]", " ", name or "")
+    first = split_name(cleaned)["first"].strip(".-'’")
+    if not re.fullmatch(r"[A-Za-zÀ-ÖØ-öø-ÿ][A-Za-zÀ-ÖØ-öø-ÿ'’.\-]+", first):
+        return ""
+    if first.islower() or (first.isupper() and len(first) > 3):
+        first = first.capitalize()
+    return first
+
+
 def render(template: str, r: dict) -> str:
-    first = split_name(r["name"])["first"] or r["name"]
+    first = greeting_name(r["name"])
 
     class Blank(dict):
         def __missing__(self, key):
             return ""
-    return template.format_map(Blank(first=first, school=r.get("school", ""), position=r.get("position", "")))
+    msg = template.format_map(Blank(first=first, school=r.get("school", ""), position=r.get("position", "")))
+    return re.sub(r"\bHey\s+!", "Hey!", msg)
 
 
 def read_csv(path: Path) -> list[dict]:
@@ -247,14 +336,29 @@ def main():
         path = Path(args.file).expanduser()
         if not path.exists():
             sys.exit(f"{path} not found.")
-        new, cols = read_portal_file(path)
-        print(f"Read {path.name}: {len(new)} athletes. Columns used:")
+        new, cols, left_out = read_portal_file(path)
+        seen, unique = set(), []
+        for r in new:  # one row per athlete (some post more than once)
+            if r["key"] not in seen:
+                seen.add(r["key"])
+                unique.append(r)
+        new = unique
+        print(f"Read {path.name}. Columns used:")
         for k, v in cols.items():
             if v is not None:
                 print(f"  {k:>8} <- {v}")
         if not cols["entered"]:
             print("  (no date-entered column: athletes are ordered by the day their file was added, "
                   "then by their order in the file)")
+        if cols["text"]:
+            reasons = {}
+            for r in left_out:
+                reasons[r["reason"]] = reasons.get(r["reason"], 0) + 1
+            print(f"{len(new)} athletes announcing their own portal entry. Left out {len(left_out)} posts:")
+            for why, n in sorted(reasons.items(), key=lambda kv: -kv[1]):
+                print(f"  {n:>5}  {why}")
+            write_csv(out / "portal_left_out.csv", LEFT_OUT_FIELDS, left_out)
+            print(f"  (listed in {out / 'portal_left_out.csv'})")
         no_handle = sum(1 for r in new if not r["x_handle"])
         master, added = merge(master, new, today)
         write_csv(master_path, MASTER_FIELDS, master)
@@ -280,10 +384,14 @@ def main():
         msg = render(template, r)
         profile = f"https://x.com/{r['x_handle']}"
         print("\n" + "=" * 70)
-        print(f"{r['name']}  |  from {r['school'] or '?'}  |  {r.get('position', '')}  |  "
-              f"entered {r.get('entered') or '?'}  |  @{r['x_handle']}")
+        print("  |  ".join(x for x in (r["name"], f"from {r['school']}" if r.get("school") else "",
+                                         r.get("position", ""), f"posted {r['entered']}" if r.get("entered") else "",
+                                         f"@{r['x_handle']}") if x))
+        if r.get("post_text"):
+            text = re.sub(r"\s+", " ", r["post_text"]).strip()
+            print(f"their post: {text[:280]}{'…' if len(text) > 280 else ''}")
         if r.get("post_url"):
-            print(f"portal post: {r['post_url']}")
+            print(f"post link: {r['post_url']}")
         print("-" * 70 + "\n" + msg + "\n" + "-" * 70)
         show_target(r["post_url"] if args.open == "post" and r.get("post_url") else profile, msg, args.phone, "X")
         try:

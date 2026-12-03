@@ -4,10 +4,11 @@
     python outreach/build_targets.py --out output/full
 
 Writes <out>/outreach_targets.csv in send order:
-  1. wave: 1 = D-II / D-III / NAIA (seasons over), 2 = FCS (after playoffs), 3 = FBS (after bowls),
-  2. graduation confidence: high (5th / 6th year, graduate, redshirt senior: last year of eligibility)
+  1. graduation confidence: high (5th / 6th year, graduate, redshirt senior: last year of eligibility)
      before medium (senior: could still return for a 5th year),
-  3. program coverage: every school's first position group before anyone's second.
+  2. program coverage: every school's first position group before anyone's second, schools taken in
+     turn from FBS, FCS, D-II, D-III and NAIA so each day's batch is spread out.
+The wave column (1 = D-II / D-III / NAIA, 2 = FCS, 3 = FBS) is kept for filtering with --waves.
 Athletes whose bio or class year suggests remaining eligibility are put in wave "hold".
 Reads the pipeline workbook only; never changes it.
 """
@@ -41,20 +42,33 @@ def usable(handle: str, status: str) -> bool:
     return bool(handle) and status not in ("unavailable", "wrong_account", "no_handle")
 
 
+DIVISION_TURNS = ["FBS", "FCS", "D-II", "D-III", "NAIA"]
+
+
 def coverage_order(rows: list[dict]) -> list[dict]:
-    """Every school's first position group before any school's second, schools interleaved."""
+    """Every school's first position group before any school's second; schools taken in turn from
+    each division (FBS, FCS, D-II, D-III, NAIA), so a day's batch is spread across divisions and schools."""
     by_school = defaultdict(list)
     for r in rows:
         by_school[r["school"]].append(r)
-    ranked = []
+    levels = defaultdict(lambda: defaultdict(list))  # rank -> division -> [(school, row)]
     for school, rs in by_school.items():
         seen = defaultdict(int)
         for r in sorted(rs, key=lambda x: (x["position_group"], x["name"])):
             seen[r["position_group"]] += 1
             r["_rank"] = seen[r["position_group"]]
         rs.sort(key=lambda x: (x["_rank"], x["position_group"]))
-        ranked += [(i, school, r) for i, r in enumerate(rs)]
-    return [r for _, _, r in sorted(ranked, key=lambda t: (t[0], t[1]))]
+        for i, r in enumerate(rs):
+            levels[i][r["division"]].append((school, r))
+    divisions = DIVISION_TURNS + sorted({d for lv in levels.values() for d in lv} - set(DIVISION_TURNS))
+    out = []
+    for i in sorted(levels):
+        queues = [sorted(levels[i][d], key=lambda t: t[0]) for d in divisions if levels[i].get(d)]
+        while any(queues):
+            for q in queues:
+                if q:
+                    out.append(q.pop(0)[1])
+    return out
 
 
 def build(df: pd.DataFrame, sheet: str) -> list[dict]:
@@ -82,9 +96,10 @@ def build(df: pd.DataFrame, sheet: str) -> list[dict]:
             "opendorse_url": s(r.get("opendorse_url")), "opendorse_confidence": s(r.get("opendorse_confidence")),
             "best_contact_method": s(r.get("best_contact_method")), "hold_reason": hold, "row_id": f"{sheet}:{i}",
         })
+    # Most certain graduates first, across every division; athletes on hold last.
     groups = defaultdict(list)
     for r in rows:
-        groups[(WAVE_ORDER[r["wave"]], 0 if r["graduation_confidence"] == "high" else 1)].append(r)
+        groups[(r["wave"] == "hold", 0 if r["graduation_confidence"] == "high" else 1)].append(r)
     ordered = []
     for key in sorted(groups):
         ordered += coverage_order(groups[key])

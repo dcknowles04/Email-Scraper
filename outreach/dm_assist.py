@@ -14,8 +14,8 @@ You click Message, paste, send, and answer in Terminal:
   Enter = sent      c = can't message (DMs closed / no button)      w = wrong person
   s = skip for now  q = save and quit
 
-Nothing here controls the browser or logs in. It stops at 15 sent per day on Instagram and 250 graduates
-per day on X (separate from the 250 portal athletes a day sent with outreach/portal_assist.py)
+Nothing here controls the browser or logs in. It stops at 15 sent per day on Instagram and, on X, at a
+ramp-up from 25 graduates on the first day to 250 a day from the seventh (separate from the 250 portal athletes a day sent with outreach/portal_assist.py)
 (~/.coachreport_dm_counter.json) and at 2 sent per school per day (counted from dm_tracker.csv, so it
 holds across runs); athletes past the school limit wait for another day. It never messages an athlete
 twice (on either platform) and records everything in <out>/dm_tracker.csv. Anyone who already got the portal message on X
@@ -42,6 +42,18 @@ TRACK_FIELDS = ["row_id", "name", "school", "platform", "handle", "status", "sen
 POSITION_WORDS = {"QB": "QB", "RB": "RB", "WR": "WR", "TE": "TE", "OL": "O-line", "DL": "D-line",
                   "LB": "LB", "DB": "DB", "K/P": "kicker and punter"}
 DEFAULT_CAPS = {"instagram": 15, "x": 250}  # graduates per day; portal athletes on X have their own 250
+# X ramp-up, per helper (graduates and portal each): day 1 = 25 ... day 7 onward = 250 (500 X DMs a day in all).
+X_RAMP = [25, 50, 75, 100, 150, 200, 250]
+X_KEYS = ("x", "x_graduates")
+COUNTER_PATH = Path.home() / ".coachreport_dm_counter.json"
+
+
+def x_ramp_cap(full: int = 250, path: Path = COUNTER_PATH, today: str | None = None) -> tuple[int, int]:
+    """(today's X cap, ramp day): the cap grows with each earlier day on which any X DM was sent."""
+    today = today or date.today().isoformat()
+    data = json.loads(path.read_text()) if path.exists() else {}
+    days = sum(1 for d, v in data.items() if d < today and any(int(v.get(k, 0)) for k in X_KEYS))
+    return min(full, X_RAMP[min(days, len(X_RAMP) - 1)]), days + 1
 DONE_ANY = {"sent", "wrong_person"}  # never contact this athlete again, on either platform
 
 
@@ -207,9 +219,10 @@ def main():
     ap.add_argument("--platform", choices=["instagram", "x"], default="instagram",
                     help="instagram or x (X: 250 graduates a day, counted apart from the 250 portal athletes)")
     ap.add_argument("--cap", type=int, default=None,
-                    help="DMs sent per day (default: 15 on Instagram, 250 graduates on X)")
+                    help="DMs sent per day (default: 15 on Instagram; on X a ramp-up from 25 to 250 graduates)")
     ap.add_argument("--per-school", type=int, default=2, help="DMs sent per school per day (all platforms)")
-    ap.add_argument("--waves", default="1", help="comma-separated waves from opendorse_targets.csv, e.g. 1,2")
+    ap.add_argument("--waves", default="1,2,3",
+                    help="1 = D-II/D-III/NAIA, 2 = FCS, 3 = FBS (all by default; 'hold' is never included unless named)")
     ap.add_argument("--confidence", choices=["high", "all"], default="all",
                     help="high = only 5th/6th-year, graduate and redshirt seniors (the list already puts them first)")
     ap.add_argument("--message", default=str(HERE / "message.txt"))
@@ -217,7 +230,10 @@ def main():
                     help="send from your phone: shows a QR code for the profile instead of opening the browser")
     ap.add_argument("--portal-tracker", default="output/portal/portal_tracker.csv")
     args = ap.parse_args()
-    if args.cap is None:
+    if args.cap is None and args.platform == "x":
+        args.cap, day = x_ramp_cap(DEFAULT_CAPS["x"])
+        print(f"X ramp-up day {day}: up to {args.cap} graduates today (250 a day from day {len(X_RAMP)}).")
+    elif args.cap is None:
         args.cap = DEFAULT_CAPS[args.platform]
     out = Path(args.out)
     tpath = out / "outreach_targets.csv"
@@ -232,7 +248,7 @@ def main():
             tracker = list(csv.DictReader(fh))
     template = Path(args.message).read_text(encoding="utf-8").strip()
     # Graduates on X have their own count, separate from the portal athletes' X count (portal_assist.py).
-    counter = Counter(Path.home() / ".coachreport_dm_counter.json",
+    counter = Counter(COUNTER_PATH,
                       "x_graduates" if args.platform == "x" else args.platform, args.cap)
     if counter.used >= counter.cap:
         print(f"Already sent {counter.used}/{counter.cap} {args.platform} DMs today. Run again tomorrow.")

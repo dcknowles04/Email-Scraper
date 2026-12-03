@@ -80,8 +80,8 @@ python outreach/build_targets.py --out output/full
 python outreach/dm_assist.py --out output/full
 ```
 
-   The list puts seasons that are over first (D-II/D-III/NAIA, then FCS, then FBS), and within that the
-   most certain graduates (5th/6th year, graduate, redshirt senior) before seniors. Add
+   The list puts the most certain graduates (5th/6th year, graduate, redshirt senior) before seniors, and
+   spreads each day's batch across schools, taking them in turn from FBS, FCS, D-II, D-III and NAIA. Add
    `--confidence high` to message only the most certain graduates. Athletes whose school already had 2 DMs that day wait
    for the next day (`--per-school` changes the limit).
 
@@ -91,7 +91,7 @@ python outreach/dm_assist.py --out output/full
    `pip install qrcode` once first. `outreach/portal_assist.py` takes `--phone` too.
 
 8. X DMs to transfer-portal athletes (our customers), from your portal scraper's daily Excel file. Newest
-   portal entries first, committed / withdrawn left out, 250 per day; edit the text in
+   portal entries first, committed / withdrawn left out, up to 250 per day (ramp-up below); edit the text in
    `outreach/portal_message.txt`. Nobody gets both the graduate and the portal message.
 
 ```bash
@@ -102,8 +102,9 @@ python outreach/portal_assist.py --file ~/Downloads/portal_list.xlsx
    portal-news and fan accounts, reposts and other sports are left out and listed with the reason in
    `output/portal/portal_left_out.csv`). Each athlete's post is shown before the message so you can check it.
 
-   Graduates can also be messaged on X, 250 a day, counted apart from the 250 portal athletes (500 X DMs a
-   day in all); someone already messaged on Instagram is never messaged again on X:
+   Graduates can also be messaged on X, counted apart from the portal athletes. Both X helpers ramp up
+   together: 25 each on the first day, then 50, 75, 100, 150, 200 and 250 each from day 7 (500 X DMs a day).
+   Someone already messaged on Instagram is never messaged again on X:
 
 ```bash
 python outreach/dm_assist.py --out output/full --platform x

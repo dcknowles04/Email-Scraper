@@ -57,7 +57,7 @@ def test_build_targets_orders_certain_graduates_first():
     ])
     rows = build(df, "S")
     assert [(r["name"], r["wave"], r["graduation_confidence"]) for r in rows] == [
-        ("B Fifth", "1", "high"), ("A Senior", "1", "medium"), ("C Fbs", "3", "high"), ("D Maybe", "hold", "")]
+        ("C Fbs", "3", "high"), ("B Fifth", "1", "high"), ("A Senior", "1", "medium"), ("D Maybe", "hold", "")]
 
 
 def test_high_confidence_only_option():
@@ -75,3 +75,24 @@ def test_school_limit_counts_todays_sends_on_any_platform():
                {"school": "Texas", "status": "sent", "sent_at": now.isoformat()}]
     tally = sent_today_by_school(tracker, date.today())
     assert tally["Findlay"] == 1 and tally["Texas"] == 1 and tally["Ashland"] == 0
+
+
+def test_x_ramp_up(tmp_path):
+    import json
+    from outreach.dm_assist import x_ramp_cap
+    path = tmp_path / "c.json"
+    assert x_ramp_cap(250, path, "2026-12-04") == (25, 1)
+    path.write_text(json.dumps({"2026-12-03": {"x": 3}, "2026-12-04": {"instagram": 9, "x_graduates": 0}}))
+    assert x_ramp_cap(250, path, "2026-12-04") == (50, 2)   # today's sends don't move the ramp
+    path.write_text(json.dumps({f"2026-11-{d:02d}": {"x_graduates": 1} for d in range(1, 20)}))
+    assert x_ramp_cap(250, path, "2026-12-04") == (250, 20)
+
+
+def test_coverage_spreads_divisions():
+    from outreach.build_targets import coverage_order
+    rows = [{"school": s, "division": d, "position_group": "WR", "name": f"{s}{i}"}
+            for s, d in [("Alabama", "FBS"), ("Auburn", "FBS"), ("Akron", "FBS"), ("Ashland", "D-II"),
+                         ("Albany", "FCS")] for i in range(2)]
+    order = [(r["school"], r["division"]) for r in coverage_order(rows)]
+    assert [d for _, d in order[:3]] == ["FBS", "FCS", "D-II"]
+    assert len({s for s, _ in order[:5]}) == 5      # every school once before any school twice

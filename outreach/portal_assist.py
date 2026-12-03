@@ -24,7 +24,7 @@ You click Message, paste, send, and answer in Terminal:
   Enter = sent      c = can't message (DMs closed / no button)      w = wrong person
   s = skip for now  q = save and quit
 
-Nothing here controls the browser or logs in. It stops at 250 sent per day (X portal counter in
+Nothing here controls the browser or logs in. It stops at a ramp-up from 25 sent on the first day to 250 a day from the seventh (X portal counter in
 ~/.coachreport_dm_counter.json; graduates on X are counted apart), never messages anyone twice, skips anyone who already got the
 graduate message on Instagram, and records everything in <out>/portal_tracker.csv.
 """
@@ -39,7 +39,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from contactfinder.names import X_RE, X_RESERVED, clean_text, split_name  # noqa: E402
-from outreach.dm_assist import Counter, person_key, show_target  # noqa: E402
+from outreach.dm_assist import COUNTER_PATH, X_RAMP, Counter, person_key, show_target, x_ramp_cap  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 MASTER_FIELDS = ["key", "name", "school", "position", "x_handle", "post_url", "entered", "status",
@@ -317,7 +317,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--file", help="today's Excel (or CSV) file from the portal scraper")
     ap.add_argument("--out", default="output/portal")
-    ap.add_argument("--cap", type=int, default=250, help="portal X DMs sent per day (graduates on X are counted apart)")
+    ap.add_argument("--cap", type=int, default=None, help="portal X DMs per day (default: ramp-up from 25 to 250; graduates on X are counted apart)")
     ap.add_argument("--graduate-tracker", default="output/full/dm_tracker.csv")
     ap.add_argument("--message", default=str(HERE / "portal_message.txt"))
     ap.add_argument("--phone", action="store_true",
@@ -371,7 +371,10 @@ def main():
 
     tracker = read_csv(track_path)
     template = Path(args.message).read_text(encoding="utf-8").strip()
-    counter = Counter(Path.home() / ".coachreport_dm_counter.json", "x", args.cap)
+    if args.cap is None:
+        args.cap, day = x_ramp_cap(250)
+        print(f"X ramp-up day {day}: up to {args.cap} portal athletes today (250 a day from day {len(X_RAMP)}).")
+    counter = Counter(COUNTER_PATH, "x", args.cap)
     if counter.used >= counter.cap:
         print(f"Already sent {counter.used}/{counter.cap} portal X DMs today. Run again tomorrow.")
         return

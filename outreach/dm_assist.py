@@ -292,6 +292,9 @@ def main():
                     help="1 = D-II/D-III/NAIA, 2 = FCS, 3 = FBS (all by default; 'hold' is never included unless named)")
     ap.add_argument("--confidence", choices=["high", "all"], default="all",
                     help="high = only 5th/6th-year, graduate and redshirt seniors (the list already puts them first)")
+    ap.add_argument("--opener", action="store_true",
+                    help="send the short opener (outreach/grad_opener.txt); send the full pitch with "
+                         "outreach/pitch.py to those who reply")
     ap.add_argument("--account", choices=["business", "personal"], default="business",
                     help="which of your accounts you're sending from: picks the message and keeps separate daily counts")
     ap.add_argument("--message", default=None,
@@ -323,7 +326,8 @@ def main():
     # On X, X refused the version that lists your personal @handles, so X (and the personal account) gets
     # message_no_handles.txt; Instagram keeps message.txt.
     no_handles = args.account == "personal" or args.platform == "x"
-    args.message = args.message or str(HERE / ("message_no_handles.txt" if no_handles else "message.txt"))
+    args.message = args.message or str(HERE / ("grad_opener.txt" if args.opener else
+                                                "message_no_handles.txt" if no_handles else "message.txt"))
     template = Path(args.message).read_text(encoding="utf-8").strip()
     # Graduates on X have their own count, separate from the portal athletes' X count (portal_assist.py).
     counter = Counter(COUNTER_PATH,
@@ -371,7 +375,8 @@ def main():
         tracker.append({"row_id": t["row_id"], "name": t["name"], "school": t["school"], "platform": args.platform,
                         "handle": t[field], "status": status,
                         "sent_at": datetime.now(timezone.utc).isoformat(timespec="seconds") if status == "sent" else "",
-                        "note": "personal account" if args.account == "personal" else ""})
+                        "note": "; ".join(n for n in ("personal account" if args.account == "personal" else "",
+                                                      "opener" if args.opener else "") if n)})
         if status == "sent":
             counter.bump()
             per_school[t["school"]] += 1

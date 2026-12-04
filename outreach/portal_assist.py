@@ -322,6 +322,9 @@ def main():
     ap.add_argument("--out", default="output/portal")
     ap.add_argument("--cap", type=int, default=None, help="portal X DMs per day (default: ramp-up from 25 to 250; graduates on X are counted apart)")
     ap.add_argument("--graduate-tracker", default="output/full/dm_tracker.csv")
+    ap.add_argument("--opener", action="store_true",
+                    help="send the short opener (outreach/portal_opener.txt); send the full pitch with "
+                         "outreach/pitch.py to those who reply")
     ap.add_argument("--account", choices=["business", "personal"], default="business",
                     help="which of your X accounts you're sending from: picks the message and keeps separate daily counts")
     ap.add_argument("--message", default=None,
@@ -379,7 +382,8 @@ def main():
         sys.exit("No portal athletes loaded yet. Run with --file <today's Excel file>.")
 
     tracker = read_csv(track_path)
-    args.message = args.message or str(HERE / ("portal_message_no_handles.txt" if args.account == "personal"
+    args.message = args.message or str(HERE / ("portal_opener.txt" if args.opener else
+                                                "portal_message_no_handles.txt" if args.account == "personal"
                                                 else "portal_message.txt"))
     template = Path(args.message).read_text(encoding="utf-8").strip()
     if args.cap is None:
@@ -421,7 +425,8 @@ def main():
         tracker.append({"key": r["key"], "name": r["name"], "school": r["school"], "handle": r["x_handle"],
                         "status": status,
                         "sent_at": datetime.now(timezone.utc).isoformat(timespec="seconds") if status == "sent" else "",
-                        "note": "personal account" if args.account == "personal" else ""})
+                        "note": "; ".join(n for n in ("personal account" if args.account == "personal" else "",
+                                                      "opener" if args.opener else "") if n)})
         if status == "sent":
             counter.bump()
         write_csv(track_path, TRACK_FIELDS, tracker)

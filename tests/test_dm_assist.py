@@ -139,3 +139,17 @@ def test_personal_account_messages_and_counts(tmp_path):
     path.write_text(json.dumps({"2026-12-03": {"x": 9}}))
     assert x_ramp_cap(250, path, "2026-12-04", "business") == (15, 2)
     assert x_ramp_cap(250, path, "2026-12-04", "personal") == (10, 1)
+
+
+def test_openers_and_full_pitch():
+    from outreach.pitch import pitch
+    from outreach.portal_assist import render as portal_render
+    here = Path(__file__).resolve().parents[1] / "outreach"
+    grad = render((here / "grad_opener.txt").read_text().strip(), t("S:1"), "x")
+    assert grad == ("Hey Delon! Congrats on wrapping up your career at the University of Findlay. Quick question: "
+                    "would you be open to getting paid to talk to transfer-portal athletes about your experience there?")
+    assert portal_render((here / "portal_opener.txt").read_text().strip(), {"name": "John Doe"}).startswith(
+        "Hey John! Saw your portal announcement.")
+    full = pitch("graduate", "Delon Hurt", "University of Findlay")
+    assert "https://thecoachreport.net" in full and "$10" in full
+    assert "https://thecoachreport.net" in pitch("portal", "John Doe") and "in my bio" not in pitch("portal", "John Doe")

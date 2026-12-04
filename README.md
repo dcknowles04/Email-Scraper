@@ -117,6 +117,11 @@ python outreach/portal_assist.py --file ~/Downloads/portal_list.xlsx
    the same link to many people who don't follow you); keep thecoachreport.net in the sending account's
    bio. Instagram messages keep the link. The message files mark the spot with `{link}`.
 
+   Short openers: add `--opener` to either X helper to send a one-line question first
+   (`outreach/grad_opener.txt`, `outreach/portal_opener.txt`). When someone replies, copy them the full pitch:
+   `python outreach/pitch.py graduate "Delon Hurt" "University of Findlay"` or
+   `python outreach/pitch.py portal "John Doe"`.
+
    Sending from your personal X account instead of the business one: add `--account personal` to either X
    helper. It uses `outreach/message_no_handles.txt` / `outreach/portal_message_no_handles.txt` (no "message me
    on my personals" line) and keeps that account's daily counts and ramp-up separate. Nobody is messaged

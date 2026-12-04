@@ -325,7 +325,7 @@ def main():
                     help="which of your X accounts you're sending from: picks the message and keeps separate daily counts")
     ap.add_argument("--message", default=None,
                     help="message file (default: portal_message.txt, or portal_message_personal.txt with --account personal)")
-    ap.add_argument("--gap", default="30-60", help="seconds to wait between profiles, e.g. 30-60 (0 = no wait)")
+    ap.add_argument("--gap", default="15", help="seconds to wait between profiles, e.g. 15 or 20-40 (0 = no wait)")
     ap.add_argument("--mark-failed", type=int, default=0, metavar="N",
                     help="you pressed Enter on N messages today that didn't send: mark the last N as failed and stop")
     ap.add_argument("--phone", action="store_true",

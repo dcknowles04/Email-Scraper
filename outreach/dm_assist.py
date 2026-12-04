@@ -290,7 +290,7 @@ def main():
                     help="which of your accounts you're sending from: picks the message and keeps separate daily counts")
     ap.add_argument("--message", default=None,
                     help="message file (default: outreach/message.txt, or message_personal.txt with --account personal)")
-    ap.add_argument("--gap", default=None, help="seconds to wait between profiles, e.g. 30-60 (default on X: 30-60)")
+    ap.add_argument("--gap", default=None, help="seconds to wait between profiles, e.g. 30-60 (default on X: 15)")
     ap.add_argument("--mark-failed", type=int, default=0, metavar="N",
                     help="you pressed Enter on N messages today that didn't send: mark the last N as failed and stop")
     ap.add_argument("--phone", action="store_true",
@@ -340,7 +340,7 @@ def main():
     field = "instagram" if args.platform == "instagram" else "x"
     per_school = sent_today_by_school(tracker)
     deferred = fails = 0
-    gap = parse_gap(args.gap or ("30-60" if args.platform == "x" else "0"))
+    gap = parse_gap(args.gap or ("15" if args.platform == "x" else "0"))
     for t in queue:
         if counter.used >= counter.cap:
             print(f"\nDaily limit reached ({counter.cap}). Run again tomorrow.")

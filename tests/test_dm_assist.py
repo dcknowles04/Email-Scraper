@@ -131,7 +131,7 @@ def test_personal_account_messages_and_counts(tmp_path):
     from outreach.dm_assist import counter_key, x_ramp_cap
     here = Path(__file__).resolve().parents[1] / "outreach"
     for name in ("message", "portal_message"):
-        business, personal = (here / f"{name}.txt").read_text(), (here / f"{name}_personal.txt").read_text()
+        business, personal = (here / f"{name}.txt").read_text(), (here / f"{name}_no_handles.txt").read_text()
         assert "message me on my personals" in business and "personals" not in personal
         assert personal.endswith("Dylan Knowles\nThe Coach Report\n")
     assert counter_key("x", "personal") == "x_personal" and counter_key("x", "business") == "x"

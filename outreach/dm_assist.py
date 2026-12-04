@@ -295,7 +295,8 @@ def main():
     ap.add_argument("--account", choices=["business", "personal"], default="business",
                     help="which of your accounts you're sending from: picks the message and keeps separate daily counts")
     ap.add_argument("--message", default=None,
-                    help="message file (default: outreach/message.txt, or message_personal.txt with --account personal)")
+                    help="message file (default: message.txt on Instagram; message_no_handles.txt on X or with "
+                         "--account personal)")
     ap.add_argument("--gap", default=None, help="seconds to wait between profiles, e.g. 30-60 (default on X: 15)")
     ap.add_argument("--mark-failed", type=int, default=0, metavar="N",
                     help="you pressed Enter on N messages today that didn't send: mark the last N as failed and stop")
@@ -319,7 +320,10 @@ def main():
     if track_path.exists():
         with open(track_path, newline="", encoding="utf-8") as fh:
             tracker = list(csv.DictReader(fh))
-    args.message = args.message or str(HERE / ("message_personal.txt" if args.account == "personal" else "message.txt"))
+    # On X, X refused the version that lists your personal @handles, so X (and the personal account) gets
+    # message_no_handles.txt; Instagram keeps message.txt.
+    no_handles = args.account == "personal" or args.platform == "x"
+    args.message = args.message or str(HERE / ("message_no_handles.txt" if no_handles else "message.txt"))
     template = Path(args.message).read_text(encoding="utf-8").strip()
     # Graduates on X have their own count, separate from the portal athletes' X count (portal_assist.py).
     counter = Counter(COUNTER_PATH,

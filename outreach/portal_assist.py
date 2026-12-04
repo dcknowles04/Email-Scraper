@@ -325,7 +325,7 @@ def main():
     ap.add_argument("--account", choices=["business", "personal"], default="business",
                     help="which of your X accounts you're sending from: picks the message and keeps separate daily counts")
     ap.add_argument("--message", default=None,
-                    help="message file (default: portal_message.txt, or portal_message_personal.txt with --account personal)")
+                    help="message file (default: portal_message.txt, or portal_message_no_handles.txt with --account personal)")
     ap.add_argument("--gap", default="15", help="seconds to wait between profiles, e.g. 15 or 20-40 (0 = no wait)")
     ap.add_argument("--mark-failed", type=int, default=0, metavar="N",
                     help="you pressed Enter on N messages today that didn't send: mark the last N as failed and stop")
@@ -379,7 +379,7 @@ def main():
         sys.exit("No portal athletes loaded yet. Run with --file <today's Excel file>.")
 
     tracker = read_csv(track_path)
-    args.message = args.message or str(HERE / ("portal_message_personal.txt" if args.account == "personal"
+    args.message = args.message or str(HERE / ("portal_message_no_handles.txt" if args.account == "personal"
                                                 else "portal_message.txt"))
     template = Path(args.message).read_text(encoding="utf-8").strip()
     if args.cap is None:

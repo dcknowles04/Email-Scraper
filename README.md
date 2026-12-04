@@ -110,12 +110,15 @@ python outreach/portal_assist.py --file ~/Downloads/portal_list.xlsx
    account is limited for now). If you pressed Enter on messages that didn't send, `--mark-failed N` puts
    the last N back.
 
+   Graduates on X get `outreach/message_no_handles.txt` (X refused the version listing your personal
+   @handles); Instagram keeps `outreach/message.txt`.
+
    On X the messages say "The link's in my bio" instead of carrying the link (X blocks first messages with
    the same link to many people who don't follow you); keep thecoachreport.net in the sending account's
    bio. Instagram messages keep the link. The message files mark the spot with `{link}`.
 
    Sending from your personal X account instead of the business one: add `--account personal` to either X
-   helper. It uses `outreach/message_personal.txt` / `outreach/portal_message_personal.txt` (no "message me
+   helper. It uses `outreach/message_no_handles.txt` / `outreach/portal_message_no_handles.txt` (no "message me
    on my personals" line) and keeps that account's daily counts and ramp-up separate. Nobody is messaged
    twice, whichever account sent the first message.
    Someone already messaged on Instagram is never messaged again on X:

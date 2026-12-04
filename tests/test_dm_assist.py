@@ -115,10 +115,15 @@ def test_non_power4_first():
     assert [r["name"] for r in build(df, "S")] == ["D Fifth", "C Senior", "A Bama", "B Irish"]
 
 
-def test_messages_have_the_link():
-    for name in ("message.txt", "portal_message.txt", "message_personal.txt", "portal_message_personal.txt"):
-        text = (Path(__file__).resolve().parents[1] / "outreach" / name).read_text()
-        assert "Here's the link if you want to check it out!\n\nhttps://thecoachreport.net\n\n" in text
+def test_link_on_instagram_bio_on_x():
+    from outreach.portal_assist import render as portal_render
+    ig = render(TEMPLATE, t("S:1"), "instagram")
+    x = render(TEMPLATE, t("S:1"), "x")
+    assert "Here's the link if you want to check it out!\n\nhttps://thecoachreport.net\n\n" in ig
+    assert "http" not in x and "The link's in my bio if you want to check it out!\n\nWe are brand new" in x
+    portal = portal_render((Path(__file__).resolve().parents[1] / "outreach" / "portal_message.txt").read_text(),
+                           {"name": "John Doe"})
+    assert "http" not in portal and "The link's in my bio" in portal
 
 
 def test_personal_account_messages_and_counts(tmp_path):

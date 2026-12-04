@@ -133,9 +133,15 @@ def position_clause(group: str) -> str:
     return f", especially {word} guys" if word else ""
 
 
-def render(template: str, t: dict) -> str:
+# {link} in the message files. On X the link goes in your profile bio, not the DM: X blocks first messages
+# carrying the same link to many people who don't follow you.
+LINK_TEXT = {"instagram": "Here's the link if you want to check it out!\n\nhttps://thecoachreport.net",
+             "x": "The link's in my bio if you want to check it out!"}
+
+
+def render(template: str, t: dict, platform: str = "instagram") -> str:
     first = split_name(t["name"])["first"] or t["name"]
-    return template.format(first=first, school=school_phrase(t["school"]),
+    return template.format(first=first, school=school_phrase(t["school"]), link=LINK_TEXT[platform],
                            position_clause=position_clause(t.get("position_group", "")))
 
 
@@ -348,7 +354,7 @@ def main():
         if per_school[t["school"]] >= args.per_school:
             deferred += 1
             continue
-        msg = render(template, t)
+        msg = render(template, t, args.platform)
         url = profile_url(args.platform, t[field])
         print("\n" + "=" * 70)
         print(f"{t['name']}  |  {t['school']} ({t['division']})  |  {t.get('position', '')}  |  "

@@ -40,7 +40,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from contactfinder.names import X_RE, X_RESERVED, clean_text, split_name  # noqa: E402
 from outreach.dm_assist import (COUNTER_PATH, STOP_AFTER_FAILS, X_RAMP, Counter, ask, fails_message,  # noqa: E402
-                                counter_key, mark_failed, parse_gap, pause, person_key, show_target,
+                                LINK_TEXT, counter_key, mark_failed, parse_gap, pause, person_key, show_target,
                                 x_ramp_cap)
 
 HERE = Path(__file__).resolve().parent
@@ -290,7 +290,8 @@ def render(template: str, r: dict) -> str:
     class Blank(dict):
         def __missing__(self, key):
             return ""
-    msg = template.format_map(Blank(first=first, school=r.get("school", ""), position=r.get("position", "")))
+    msg = template.format_map(Blank(first=first, school=r.get("school", ""), position=r.get("position", ""),
+                                    link=LINK_TEXT["x"]))
     return re.sub(r"\bHey\s+!", "Hey!", msg)
 
 

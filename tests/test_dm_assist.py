@@ -115,10 +115,10 @@ def test_non_power4_first():
     assert [r["name"] for r in build(df, "S")] == ["D Fifth", "C Senior", "A Bama", "B Irish"]
 
 
-def test_messages_have_no_link():
+def test_messages_have_the_link():
     for name in ("message.txt", "portal_message.txt", "message_personal.txt", "portal_message_personal.txt"):
         text = (Path(__file__).resolve().parents[1] / "outreach" / name).read_text()
-        assert "http" not in text and "reply here and I'll send you the link" in text
+        assert "Here's the link if you want to check it out!\n\nhttps://thecoachreport.net\n\n" in text
 
 
 def test_personal_account_messages_and_counts(tmp_path):
